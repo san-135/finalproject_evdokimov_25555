@@ -1,0 +1,26 @@
+[project]
+name = "finalproject-evdokimov-25555"
+version = "0.1.0"
+description = "Это учебный проект - консольное приложение, имитирующее работу валютного кошелька."
+authors = [
+    {name = "Alexander Evdokimov",email = "san135e@ya.ru"}
+]
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "ruff (>=0.14.5,<0.15.0)",
+    "prettytable (>=3.17.0,<4.0.0)"
+]
+
+
+[tool.poetry]
+packages = [
+    { include = "valutatrade_hub" },
+]
+
+[tool.poetry.scripts]
+project = "main:main"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
