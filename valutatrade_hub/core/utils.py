@@ -2,18 +2,28 @@ import json
 from typing import Any
 
 def load_json(file_path: str) -> Any:
+    """
+    Открывает файл по указанному пути, 
+    создает файл, если его нет или он нечитаем
+    """
     try:
         with open(file_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
-            # Если файл содержит пустой объект {}, заменяем на пустой список 
+            
+            # Если файл users или portfolios содержит пустой объект {}, 
+            # заменяем на пустой список 
             if file_path == 'users.json' or file_path == 'portfolios.json':
                 if not isinstance(data, list):
                     return []
             return data
+        
     except (FileNotFoundError, json.JSONDecodeError):
-        # Если файла нет или он нечитаем, возвращаем пустой список для users/portfolios
+        # Если файла нет или он нечитаем, 
+        # создаем файл с пустым списком для users и portfolios
         if file_path == 'users.json' or file_path == 'portfolios.json':
             return []
+        
+        # Для rates.json возвращаем заглушку
         elif file_path == "rates.json":
             return {
                 "EUR_USD": {
@@ -34,7 +44,7 @@ def load_json(file_path: str) -> Any:
                 },
                 "source": "ParserService",
                 "last_refresh": "2025-10-09T10:35:00"
-                }  # Для rates.json возвращаем заглушку
+                }
 
 def save_json(data: Any, file_path: str):
     with open(file_path, 'w', encoding='utf-8') as f:
