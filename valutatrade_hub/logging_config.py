@@ -1,33 +1,32 @@
+import os
 import logging
 from logging.handlers import RotatingFileHandler
 
 
 def setup_logging():
-    logger = logging.getLogger("valutatrade")
+    # Создаём папку logs/, если её нет
+    log_dir = "logs"
+    if not os.path.exists(log_dir):
+        os.makedirs(log_dir)  # Рекурсивно создаёт директорию
+
+
+    logger = logging.getLogger("ValutaTradeHub")
     logger.setLevel(logging.INFO)
 
+    # Файл лога
+    log_file = os.path.join(log_dir, "actions.log")
 
-    # Формат: JSON (для удобства парсинга)
-    formatter = logging.Formatter(
-        '{"timestamp": "%(asctime)s", "level": "%(levelname)s", '
-        '"action": "%(action)s", "user": "%(user)s", "currency": "%(currency)s", '
-        '"amount": %(amount)s, "rate": %(rate)s, "base": "%(base)s", '
-        '"result": "%(result)s", "error": "%(error)s"}'
-    )
-
-    # Ротация: 10 МБ, 5 файлов
     file_handler = RotatingFileHandler(
-        "logs/actions.log", maxBytes=10*1024*1024, backupCount=5
+        log_file,
+        maxBytes=10 * 1024 * 1024,  # 10 МБ
+        backupCount=5,
+        encoding="utf-8"
     )
-    file_handler.setFormatter(formatter)
-
-
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
-
+    file_handler.setFormatter(logging.Formatter(
+        "%(asctime)s | %(levelname)s | %(message)s"
+    ))
 
     logger.addHandler(file_handler)
-    logger.addHandler(console_handler)
     return logger
 
 

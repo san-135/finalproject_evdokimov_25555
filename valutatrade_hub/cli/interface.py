@@ -213,7 +213,7 @@ def main():
     # Команда: help
     help_parser = subparsers.add_parser("help", help="Показать список команд и их описание")
     help_parser.add_argument(
-        "command",
+        "subcommand",
         nargs="?",
         default=None,
         help="Конкретная команда для показа справки (опционально)"
@@ -223,7 +223,7 @@ def main():
     exit_parser = subparsers.add_parser("exit", help="Выйти из системы")
 
 
-    print("ValutaTrade Hub CLI. Введите команду или --help для списка команд.")
+    print("ValutaTrade Hub CLI. Введите команду или help для списка команд.")
 
     while True:
         try:
@@ -262,16 +262,18 @@ def main():
             elif parsed_args.command == "get-rate":
                 get_rate_command(parsed_args)
             elif parsed_args.command == "help":
-                # Выводим общую справку или справку по конкретной команде
-                if parsed_args.command and parsed_args.command != "help":
-                    # Справка по конкретной команде
-                    parser.parse_args([parsed_args.command, "--help"])
+                if hasattr(parsed_args, 'command') and parsed_args.command == "help":
+                    if parsed_args.subcommand:  # если указана подкоманда
+                        # Выводим справку по конкретной команде
+                        parser.parse_args([parsed_args.subcommand, "--help"])
+                    else:
+                        # Общая справка
+                        parser.print_help()
                 else:
-                    # Общая справка
                     parser.print_help()
             else:
                 print(f"Неизвестная команда: {parsed_args.command}. "
-                      f"Используйте -h для списка команд.")
+                      f"Используйте help для списка команд.")
 
 
         except KeyboardInterrupt:

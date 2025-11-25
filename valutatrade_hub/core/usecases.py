@@ -1,7 +1,7 @@
 import hashlib
 from datetime import datetime
 from typing import Optional, Dict, Any
-import requests  # Для имитации API-запроса
+import requests
 
 from .models import User, Portfolio, Wallet
 from .utils import load_json, save_json, generate_user_id
@@ -205,7 +205,7 @@ def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
     db.save(portfolios, "portfolios.json")
 
 
-def get_exchange_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
+def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     """
     Получает текущий курс обмена.
     
