@@ -3,199 +3,123 @@ from datetime import datetime, timedelta
 from typing import Optional
 import os
 
-from valutatrade_hub.core.models import User, Portfolio, Wallet
+from valutatrade_hub.core.models import User
+from valutatrade_hub.core.currencies import get_currency
+from valutatrade_hub.core.exceptions import (
+    InsufficientFundsError,
+    CurrencyNotFoundError,
+    ApiRequestError
+)
 from valutatrade_hub.core.usecases import (
     register_user,
+    login_user,  # вместо прямого чтения users.json
+    get_portfolio_total_value,
     buy_currency,
-    sell_currency
+    sell_currency,
+    get_rate
 )
-from valutatrade_hub.core.utils import load_json, save_json, generate_user_id
+from valutatrade_hub.infra.settings import SettingsLoader
+from valutatrade_hub.infra.database import DatabaseManager
+from valutatrade_hub.decorators import log_action
+from valutatrade_hub.logging_config import logger
 
-
-
-# Глобальная переменная для хранения текущей сессии
+# Глобальная переменная для текущей сессии
 CURRENT_USER: Optional[User] = None
-
-
-
-def load_current_user() -> Optional[User]:
-    """Загружает текущего пользователя из сессии."""
-    return CURRENT_USER
-
-
-
-def save_current_user(user: User):
-    """Сохраняет текущего пользователя в сессию."""
-    global CURRENT_USER
-    CURRENT_USER = user
-
 
 
 def register_command(args):
     try:
         register_user(args.username, args.password)
-        user_id = generate_user_id()
-        print(f"Пользователь '{args.username}' зарегистрирован "
-              f"(id={user_id-1}). Войдите: login --username "
-              f"{args.username} --password ****")
+        print(f"Пользователь '{args.username}' успешно зарегистрирован.")
     except ValueError as e:
-        print(e)
+        print(f"Ошибка регистрации: {e}")
+    except Exception as e:
+        print(f"Неожиданная ошибка: {e}")
 
 
 
 def login_command(args):
-    users = load_json('data/users.json')
-    user_data = next((u for u in users if u['username'] == args.username), None)
-    if not user_data:
-        print(f"Пользователь '{args.username}' не найден")
-        return
-
-    user = User(
-        user_id=user_data['user_id'],
-        username=user_data['username'],
-        hashed_password=user_data['hashed_password'],
-        salt=user_data['salt'],
-        registration_date=datetime.fromisoformat(user_data['registration_date'])
-    )
-
-    if user.verify_password(args.password):
-        save_current_user(user)
-        print(f"Вы вошли как '{args.username}'")
-    else:
-        print("Неверный пароль")
+    try:
+        user = login_user(args.username, args.password)
+        if user:
+            global CURRENT_USER
+            CURRENT_USER = user
+            print(f"Добро пожаловать, {user.username}!")
+        else:
+            print("Неверное имя пользователя или пароль.")
+    except Exception as e:
+        print(f"Ошибка входа: {e}")
 
 
 
 def show_portfolio_command(args):
-    user = load_current_user()
-    if not user:
-        print("Сначала выполните login")
+    if not CURRENT_USER:
+        print("Сначала войдите в систему (login).")
         return
 
-    portfolios = load_json('data/portfolios.json')
-    portfolio_data = next((p for p in portfolios 
-                           if p['user_id'] == user.user_id), None)
-    
-    if not portfolio_data:
-        print("У вас нет портфеля.")
-        return
-    if 'wallets' not in portfolio_data:
-        print("У вас нет кошельков.")
-        return
-
-    portfolio = Portfolio(user.user_id)
-    for currency, data in portfolio_data['wallets'].items():
-        wallet = Wallet(currency, data['balance'])
-        portfolio._wallets[currency] = wallet
-
-    base_currency = args.base.upper() if args.base else 'USD'
-
-    print(f"Портфель пользователя '{user.username}' (база: {base_currency}):")
-    total_value = 0.0
-
-    for currency, wallet in portfolio.wallets.items():
-        rate_key = f"{currency}_{base_currency}"
-        rates = load_json('data/rates.json')
-        if currency != base_currency:
-            rate = rates.get(rate_key, {}).get('rate', 1.0) 
-        else: rate = 1.0    # NOQA E701
-
-        value_in_base = wallet.balance * rate
-        total_value += value_in_base
-        print(f"- {currency}: {wallet.balance:.2f} → "
-              f"{value_in_base:.2f} {base_currency}")
-
-    print("---------------------------------")
-    print(f"ИТОГО: {total_value:.2f} {base_currency}")
+    try:
+        base_currency = args.base.upper()
+        total = get_portfolio_total_value(CURRENT_USER.user_id, base_currency)
+        print(f"\nПортфель пользователя {CURRENT_USER.username} (в {base_currency}):")
+        print(f"Общий баланс: {total:.2f} {base_currency}")
+    except CurrencyNotFoundError as e:
+        print(f"{e}. Проверьте, что валюта {base_currency} поддерживается.")
+    except Exception as e:
+        print(f"Ошибка при отображении портфеля: {e}")
 
 
 
-
+@log_action("BUY", verbose=True)
 def buy_command(args):
-    user = load_current_user()
-    if not user:
-        print("Сначала выполните login")
+    if not CURRENT_USER:
+        print("Сначала войдите в систему (login).")
         return
 
     currency = args.currency.upper()
     amount = args.amount
 
     if amount <= 0:
-        print("'amount' должен быть положительным числом")
+        print("'amount' должен быть положительным числом.")
         return
 
     try:
-        buy_currency(user.user_id, currency, amount)
-        portfolios = load_json('data/portfolios.json')
-        portfolio_data = next((p for p in portfolios 
-                               if p['user_id'] == user.user_id), None)
-        
-        if currency in portfolio_data['wallets']:
-            old_balance = portfolio_data['wallets'][currency]['balance']
-        else: old_balance = 0.0     # NOQA E701
-
-        rate_key = f"{currency}_USD"
-        rates = load_json('data/rates.json')
-        rate = rates.get(rate_key, {}).get('rate', None)
-        if rate is None:
-            print(f"Не удалось получить курс для {currency} → USD")
-            return
-
-        cost = amount * rate
-
-        print(f"Покупка выполнена: {amount:.4f} {currency} по курсу "
-              f"{rate:.2f} USD/{currency}")
-        print("Изменения в портфеле:")
-        print(f"- {currency}: было {old_balance:.4f} → "
-              f"стало {old_balance + amount:.4f}")
-        print(f"Оценочная стоимость покупки: {cost:.2f} USD")
-
-    except Exception as e:
+        buy_currency(CURRENT_USER.user_id, currency, amount)
+        print(f"Куплено {amount:.4f} {currency}.")
+    except InsufficientFundsError as e:
         print(e)
+    except CurrencyNotFoundError as e:
+        print(f"{e}. Используйте 'get-rate --help' для списка поддерживаемых валют.")
+    except ApiRequestError as e:
+        print(f"{e}. Попробуйте повторить позже или проверьте сеть.")
+    except Exception as e:
+        print(f"Неожиданная ошибка: {e}")
 
 
 
+@log_action("SELL", verbose=True)
 def sell_command(args):
-    user = load_current_user()
-    if not user:
-        print("Сначала выполните login")
+    if not CURRENT_USER:
+        print("Сначала войдите в систему (login).")
         return
 
     currency = args.currency.upper()
     amount = args.amount
 
     if amount <= 0:
-        print("'amount' должен быть положительным числом")
+        print("'amount' должен быть положительным числом.")
         return
 
     try:
-        sell_currency(user.user_id, currency, amount)
-        portfolios = load_json('data/portfolios.json')
-        portfolio_data = next((p for p in portfolios 
-                               if p['user_id'] == user.user_id), None)
-        old_balance = portfolio_data['wallets'][currency]['balance']
-
-        rate_key = f"{currency}_USD"
-        rates = load_json('data/rates.json')
-        rate = rates.get(rate_key, {}).get('rate', None)
-        if rate is None:
-            print(f"Не удалось получить курс для {currency} → USD")
-            return
-
-        revenue = amount * rate
-
-        print(f"Продажа выполнена: {amount:.4f} {currency} по курсу "
-              f"{rate:.2f} USD/{currency}")
-        
-        print("Изменения в портфеле:")
-
-        print(f"- {currency}: было {old_balance:.4f} → "
-              f"стало {old_balance - amount:.4f}")
-        
-        print(f"Оценочная выручка: {revenue:.2f} USD")
-
-    except Exception as e:
+        sell_currency(CURRENT_USER.user_id, currency, amount)
+        print(f"Продано {amount:.4f} {currency}.")
+    except InsufficientFundsError as e:
         print(e)
+    except CurrencyNotFoundError as e:
+        print(f"{e}. Используйте 'get-rate --help' для списка поддерживаемых валют.")
+    except ApiRequestError as e:
+        print(f"{e}. Попробуйте повторить позже или проверить сеть.")
+    except Exception as e:
+        print(f"Неожиданная ошибка: {e}")
 
 
 
@@ -203,30 +127,17 @@ def get_rate_command(args):
     from_currency = args.from_curr.upper()
     to_currency = args.to_curr.upper()
 
-    rate_key = f"{from_currency}_{to_currency}"
-    rates = load_json('data/rates.json')
-
-    if rate_key in rates:
-        updated_at = datetime.fromisoformat(rates[rate_key]['updated_at'])
-        if datetime.now() - updated_at > timedelta(minutes=5):
-            print("Курс устарел. Попробуйте обновить через Parser Service.")
-
-        rate = rates[rate_key]['rate']
-        updated_at = rates[rate_key]['updated_at']
-        print(f"Курс {from_currency}→{to_currency}: {rate} (обновлено: {updated_at})")
-    else:
-        # Попытка получить обратный курс и рассчитать обратный
-        reverse_key = f"{to_currency}_{from_currency}"
-        if reverse_key in rates:
-            reverse_rate = rates[reverse_key]['rate']
-            rate = 1 / reverse_rate if reverse_rate != 0 else 0
-            updated_at = rates[reverse_key]['updated_at']
-            print(f"Курс {from_currency}→{to_currency}: {rate:.6f} "
-                  f"(рассчитано по обратному курсу, обновлено: {updated_at})")
-        else:
-            print(f"Курс {from_currency}→{to_currency} недоступен. "
-                  f"Повторите попытку позже.")
-
+    try:
+        rate_data = get_rate(from_currency, to_currency)
+        updated_at = rate_data["updated_at"]
+        rate = rate_data["rate"]
+        print(f"Курс {from_currency}→{to_currency}: {rate:.6f} (обновлено: {updated_at})")
+    except CurrencyNotFoundError as e:
+        print(f"{e}. Проверьте коды валют.")
+    except ApiRequestError as e:
+        print(f"{e}. Попробуйте повторить запрос позже или проверить подключение к сети.")
+    except Exception as e:
+        print(f"Неожиданная ошибка: {e}")
 
 
 
@@ -235,29 +146,32 @@ def main():
     Основная функция CLI-интерфейса.
     Инициализирует парсер команд и обрабатывает ввод пользователя.
     """
-    # Проверяем и создаём папку data/, если её нет
-    data_dir = "data"
-    required_files = {
-        "data/users.json": [],
-        "data/portfolios.json": [],
-        "data/rates.json": {}
-    }
+    # Инициализация данных через DatabaseManager и SettingsLoader
+    settings = SettingsLoader()
+    data_dir = settings.get("data_dir", "data")
+    db = DatabaseManager()
 
+    # Проверка и создание директории data/
     if not os.path.exists(data_dir):
         print(f"Папка '{data_dir}' не найдена. Создаём...")
         os.makedirs(data_dir)
         print(f"Папка '{data_dir}' создана.")
-    
-    # Дополнительно проверяем/создаём необходимые файлы с базовой структурой
-    for filepath, default_content in required_files.items():
-        if not os.path.exists(filepath):
-            print(f"Файл '{filepath}' не найден. Создаём с базовой структурой...")
-            save_json(default_content, filepath)
-            print(f"Файл '{filepath}' создан.")
 
+    # Создание базовых файлов, если их нет
+    required_files = {
+        "users.json": [],
+        "portfolios.json": [],
+        "rates.json": {}
+    }
+    for filename, default_content in required_files.items():
+        if db.load(filename) is None:
+            print(f"Файл '{filename}' не найден. Создаём с базовой структурой...")
+            db.save(default_content, filename)
+            print(f"Файл '{filename}' создан.")
+
+    # Настройка парсера команд
     parser = argparse.ArgumentParser(
-        description="ValutaTrade Hub — система управления криптовалютным портфелем",
-        # usage="main.py [команда] [аргументы]"
+        description="ValutaTrade Hub — система управления криптовалютным портфелем"
     )
     subparsers = parser.add_subparsers(
         dest="command",
@@ -266,101 +180,51 @@ def main():
     )
 
     # Команда: register
-    register_parser = subparsers.add_parser(
-        "register", 
-        help="Зарегистрировать нового пользователя"
-        )
-    register_parser.add_argument(
-        "--username", 
-        type=str, 
-        required=True, 
-        help="Имя пользователя"
-        )
-    register_parser.add_argument(
-        "--password", 
-        type=str, 
-        required=True, 
-        help="Пароль (минимум 4 символа)"
-        )
+    register_parser = subparsers.add_parser("register", help="Зарегистрировать нового пользователя")
+    register_parser.add_argument("--username", type=str, required=True, help="Имя пользователя")
+    register_parser.add_argument("--password", type=str, required=True, help="Пароль (минимум 4 символа)")
 
     # Команда: login
     login_parser = subparsers.add_parser("login", help="Войти в систему")
-    login_parser.add_argument(
-        "--username", 
-        type=str, 
-        required=True, 
-        help="Имя пользователя"
-        )
-    login_parser.add_argument(
-        "--password", 
-        type=str, 
-        required=True, 
-        help="Пароль"
-        )
+    login_parser.add_argument("--username", type=str, required=True, help="Имя пользователя")
+    login_parser.add_argument("--password", type=str, required=True, help="Пароль")
 
     # Команда: show-portfolio
-    portfolio_parser = subparsers.add_parser(
-        "show-portfolio", 
-        help="Показать портфель пользователя"
-        )
+    portfolio_parser = subparsers.add_parser("show-portfolio", help="Показать портфель пользователя")
     portfolio_parser.add_argument(
-        "--base", 
-        type=str, 
-        default="USD", 
-        help="Валюта для конвертации (по умолчанию: USD)"
+        "--base", type=str, default="USD", help="Валюта для конвертации (по умолчанию: USD)"
     )
 
     # Команда: buy
     buy_parser = subparsers.add_parser("buy", help="Купить валюту")
-    buy_parser.add_argument(
-        "--currency", 
-        type=str, 
-        required=True, 
-        help="Код валюты (например, BTC)"
-        )
-    buy_parser.add_argument(
-        "--amount", 
-        type=float, 
-        required=True, 
-        help="Количество для покупки"
-        )
+    buy_parser.add_argument("--currency", type=str, required=True, help="Код валюты (например, BTC)")
+    buy_parser.add_argument("--amount", type=float, required=True, help="Количество для покупки")
 
     # Команда: sell
     sell_parser = subparsers.add_parser("sell", help="Продать валюту")
-    sell_parser.add_argument(
-        "--currency", 
-        type=str, 
-        required=True, 
-        help="Код валюты (например, USD)"
-        )
-    sell_parser.add_argument(
-        "--amount", 
-        type=float, 
-        required=True, 
-        help="Количество для продажи"
-        )
+    sell_parser.add_argument("--currency", type=str, required=True, help="Код валюты")
+    sell_parser.add_argument("--amount", type=float, required=True, help="Количество для продажи")
 
     # Команда: get-rate
     rate_parser = subparsers.add_parser("get-rate", help="Получить текущий курс валюты")
-    rate_parser.add_argument(
-        "--from", 
-        type=str, 
-        required=True, 
-        dest="from_curr", 
-        help="Исходная валюта"
-        )
-    rate_parser.add_argument(
-        "--to", 
-        type=str, 
-        required=True, 
-        dest="to_curr", 
-        help="Целевая валюта"
-        )
+    rate_parser.add_argument("--from", type=str, required=True, dest="from_currency", help="Исходная валюта")
+    rate_parser.add_argument("--to", type=str, required=True, dest="to_currency", help="Целевая валюта")
 
-    # -------------------------------------
+    # Команда: help
+    help_parser = subparsers.add_parser("help", help="Показать список команд и их описание")
+    help_parser.add_argument(
+        "command",
+        nargs="?",
+        default=None,
+        help="Конкретная команда для показа справки (опционально)"
+    )
 
-    print("\n\nValutaTrade Hub CLI. Введите команду или -h для списка команд.")
-    
+    # Команда: exit
+    exit_parser = subparsers.add_parser("exit", help="Выйти из системы")
+
+
+    print("ValutaTrade Hub CLI. Введите команду или --help для списка команд.")
+
     while True:
         try:
             # Считываем ввод пользователя
@@ -384,7 +248,7 @@ def main():
                 # argparse выводит ошибку и вызывает sys.exit() - перехватываем
                 continue
 
-            # Выполняем команду
+            # Выполнение команды
             if parsed_args.command == "register":
                 register_command(parsed_args)
             elif parsed_args.command == "login":
@@ -397,6 +261,14 @@ def main():
                 sell_command(parsed_args)
             elif parsed_args.command == "get-rate":
                 get_rate_command(parsed_args)
+            elif parsed_args.command == "help":
+                # Выводим общую справку или справку по конкретной команде
+                if parsed_args.command and parsed_args.command != "help":
+                    # Справка по конкретной команде
+                    parser.parse_args([parsed_args.command, "--help"])
+                else:
+                    # Общая справка
+                    parser.print_help()
             else:
                 print(f"Неизвестная команда: {parsed_args.command}. "
                       f"Используйте -h для списка команд.")
@@ -407,3 +279,8 @@ def main():
             break
         except EOFError:
             break
+        except Exception as e:
+            print(f"Неожиданная ошибка: {e}")
+
+
+

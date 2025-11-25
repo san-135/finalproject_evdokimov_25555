@@ -1,9 +1,15 @@
 import hashlib
 from datetime import datetime
 from typing import Optional, Dict, Any
+import requests  # Для имитации API-запроса
 
 from .models import User, Portfolio, Wallet
 from .utils import load_json, save_json, generate_user_id
+from valutatrade_hub.core.currencies import get_currency
+from valutatrade_hub.core.exceptions import InsufficientFundsError, CurrencyNotFoundError, ApiRequestError
+from valutatrade_hub.decorators import log_action
+from valutatrade_hub.infra.settings import SettingsLoader
+from valutatrade_hub.infra.database import DatabaseManager
 
 
 
@@ -157,67 +163,49 @@ def add_currency_to_portfolio(user_id: int, currency_code: str) -> None:
 
 
 
-def buy_currency(user_id: int, currency: str, amount: float) -> None:
-    """
-    Покупает валюту (увеличивает баланс кошелька).
-    
-    Args:
-        user_id: ID пользователя
-        currency: код валюты
-        amount: количество валюты для покупки
-        
-    Raises:
-        ValueError: при некорректных данных
-    """
+@log_action("BUY", verbose=True)
+def buy_currency(user_id: int, currency_code: str, amount: float, rate: float = None) -> None:
     if amount <= 0:
-        raise ValueError("Количество валюты должно быть положительным.")
+        raise ValueError("Amount must be positive")
     
-    portfolio = get_portfolio(user_id)
+    currency = get_currency(currency_code)  # Проверяет существование валюты
     
-    # Если кошелька нет — создаем
-    if currency not in portfolio.wallets:
-        add_currency_to_portfolio(user_id, currency)
+    db = DatabaseManager()
+    portfolios = db.load("portfolios.json", default=[])
     
-    wallet = portfolio.get_wallet(currency)
-    wallet.deposit(amount)
+    portfolio = next((p for p in portfolios if p["user_id"] == user_id), None)
+    if not portfolio:
+        raise ValueError(f"Portfolio for user {user_id} not found")
     
-    save_portfolio(portfolio)
+    # Автосоздание кошелька
+    if currency_code not in portfolio["wallets"]:
+        portfolio["wallets"][currency_code] = 0.0
+    
+    portfolio["wallets"][currency_code] += amount
+    db.save(portfolios, "portfolios.json")
 
 
-
-def sell_currency(user_id: int, currency: str, amount: float) -> None:
-    """
-    Продает валюту (уменьшает баланс кошелька).
-    
-    Args:
-        user_id: ID пользователя
-        currency: код валюты
-        amount: количество валюты для продажи
-        
-    Raises:
-        ValueError: при некорректных данных или недостатке средств
-    """
+@log_action("SELL", verbose=True)
+def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
     if amount <= 0:
-        raise ValueError("Количество валюты должно быть положительным.")
+        raise ValueError("Amount must be positive")
+    currency = get_currency(currency_code)
     
-    portfolio = get_portfolio(user_id)
-    wallet = portfolio.get_wallet(currency)
+    db = DatabaseManager()
+    portfolios = db.load("portfolios.json", default=[])
+    portfolio = next((p for p in portfolios if p["user_id"] == user_id), None)
+    if not portfolio:
+        raise ValueError(f"Portfolio for user {user_id} not found")
     
-    if not wallet:
-        raise ValueError(f"У вас нет кошелька '{currency}'. Добавьте валюту.")
+    current_balance = portfolio["wallets"].get(currency_code, 0.0)
+    if current_balance < amount:
+        raise InsufficientFundsError(current_balance, amount, currency_code)
     
-    if wallet.balance < amount:
-        raise ValueError(
-            f"Недостаточно средств: доступно {wallet.balance:.4f} {currency}, "
-            f"требуется {amount:.4f} {currency}"
-        )
-    
-    wallet.withdraw(amount)
-    save_portfolio(portfolio)
+    portfolio["wallets"][currency_code] -= amount
+    db.save(portfolios, "portfolios.json")
 
 
-
-def get_exchange_rate(from_currency: str, to_currency: str) -> Optional[Dict[str, Any]]:
+def get_exchange_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     """
     Получает текущий курс обмена.
     
@@ -228,23 +216,35 @@ def get_exchange_rate(from_currency: str, to_currency: str) -> Optional[Dict[str
     Returns:
         Словарь с информацией о курсе или None, если курс недоступен
     """
-    rates = load_json('data/rates.json')
-    rate_key = f"{from_currency}_{to_currency}"
+    from_currency = get_currency(from_code)
+    to_currency = get_currency(to_code)
     
-    if rate_key in rates:
+    settings = SettingsLoader()
+    rates_ttl = settings.get("rates_ttl_seconds", 300)
+    db = DatabaseManager()
+    rates = db.load("rates.json", default={})
+    
+    rate_key = f"{from_code}_{to_code}"
+    now = datetime.now().timestamp()
+    
+    if (rate_key in rates and 
+        now - rates[rate_key]["timestamp"] < rates_ttl):
         return rates[rate_key]
     
-    # Проверяем обратный курс
-    reverse_key = f"{to_currency}_{from_currency}"
-    if reverse_key in rates:
-        reverse_rate = rates[reverse_key]['rate']
-        if reverse_rate != 0:
-            return {
-                "rate": 1 / reverse_rate,
-                "updated_at": rates[reverse_key]['updated_at']
-            }
-    
-    return None
+    # Имитация API-запроса
+    try:
+        # Здесь должен быть реальный запрос к API курсов
+        response = requests.get(
+            f"https://api.example.com/rate?from={from_code}&to={to_code}"
+        )
+        response.raise_for_status()
+        rate_data = response.json()
+        rates[rate_key] = rate_data
+        db.save(rates, "rates.json")
+        return rate_data
+    except Exception as e:
+        raise ApiRequestError(str(e))
+
 
 
 
