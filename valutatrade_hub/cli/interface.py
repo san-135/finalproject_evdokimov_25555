@@ -1,3 +1,10 @@
+"""
+CLI-интерфейс для ValutaTrade Hub — системы управления криптовалютным портфелем.
+
+
+Содержит парсер команд, обработчики действий пользователя и точку входа main().
+"""
+
 import argparse
 from datetime import datetime, timedelta
 from typing import Optional
@@ -28,6 +35,15 @@ CURRENT_USER: Optional[User] = None
 
 
 def register_command(args):
+    """Обрабатывает команду 'register': регистрирует нового пользователя.
+
+    Args:
+        args: Namespace с атрибутами `username` и `password` из argparse.
+
+    Raises:
+        ValueError: если логин/пароль не соответствуют требованиям валидации.
+        Exception: любые непредвиденные ошибки (выводятся пользователю).
+    """
     try:
         register_user(args.username, args.password)
         print(f"Пользователь '{args.username}' успешно зарегистрирован.")
@@ -39,6 +55,14 @@ def register_command(args):
 
 
 def login_command(args):
+    """Обрабатывает команду 'login': авторизует пользователя в системе.
+
+    Args:
+        args: Namespace с атрибутами `username` и `password` из argparse.
+
+    Notes:
+        При успешной авторизации сохраняет пользователя в CURRENT_USER.
+    """
     try:
         user = login_user(args.username, args.password)
         if user:
@@ -53,6 +77,15 @@ def login_command(args):
 
 
 def show_portfolio_command(args):
+    """Отображает текущий портфель пользователя в заданной валюте.
+
+    Args:
+        args: Namespace с атрибутом `base` (валюта конвертации, по умолчанию 'USD').
+
+    Raises:
+        CurrencyNotFoundError: если указанная валюта не поддерживается.
+        Exception: любые другие ошибки (выводятся пользователю).
+    """
     if not CURRENT_USER:
         print("Сначала войдите в систему (login).")
         return
@@ -71,6 +104,17 @@ def show_portfolio_command(args):
 
 @log_action("BUY", verbose=True)
 def buy_command(args):
+    """Обрабатывает команду 'buy': покупает указанную валюту.
+
+    Args:
+        args: Namespace с атрибутами `currency` и `amount`.
+
+    Raises:
+        InsufficientFundsError: недостаточно средств для покупки.
+        CurrencyNotFoundError: валюта не найдена/не поддерживается.
+        ApiRequestError: ошибка при запросе к API курсов.
+        Exception: любые другие ошибки.
+    """
     if not CURRENT_USER:
         print("Сначала войдите в систему (login).")
         return
@@ -98,6 +142,17 @@ def buy_command(args):
 
 @log_action("SELL", verbose=True)
 def sell_command(args):
+    """Обрабатывает команду 'sell': продаёт указанную валюту.
+
+    Args:
+        args: Namespace с атрибутами `currency` и `amount`.
+
+    Raises:
+        InsufficientFundsError: недостаточно валюты для продажи.
+        CurrencyNotFoundError: валюта не найдена/не поддерживается.
+        ApiRequestError: ошибка при запросе к API курсов.
+        Exception: любые другие ошибки.
+    """
     if not CURRENT_USER:
         print("Сначала войдите в систему (login).")
         return
@@ -124,6 +179,16 @@ def sell_command(args):
 
 
 def get_rate_command(args):
+    """Обрабатывает команду 'get-rate': получает текущий курс валюты.
+
+    Args:
+        args: Namespace с атрибутами `from_curr` и `to_curr`.
+
+    Raises:
+        CurrencyNotFoundError: одна из валют не поддерживается.
+        ApiRequestError: ошибка при запросе к API курсов.
+        Exception: любые другие ошибки.
+    """
     from_currency = args.from_curr.upper()
     to_currency = args.to_curr.upper()
 
@@ -142,9 +207,21 @@ def get_rate_command(args):
 
 
 def main():
-    """
-    Основная функция CLI-интерфейса.
-    Инициализирует парсер команд и обрабатывает ввод пользователя.
+    """Основная функция CLI-интерфейса.
+
+    Инициализирует парсер команд, настраивает окружение и запускает интерактивный цикл
+    для приёма и обработки команд пользователя.
+
+    Steps:
+        1. Загружает настройки и инициализирует DatabaseManager.
+        2. Проверяет/создаёт директорию data/ и базовые файлы.
+        3. Настраивает argparse с подкомандами (register, login и др.).
+        4. Запускает цикл ввода, парсинга и выполнения команд.
+        5. Обрабатывает прерывания (KeyboardInterrupt, EOFError).
+
+    Notes:
+        - Для выхода можно ввести: 'exit', 'quit' или 'q'.
+        - Справка доступна через: help, -h или --help.
     """
     # Инициализация данных через DatabaseManager и SettingsLoader
     settings = SettingsLoader()
