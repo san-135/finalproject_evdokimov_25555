@@ -1,15 +1,15 @@
 import hashlib
 from datetime import datetime
 from typing import Optional, Dict, Any
-import requests
 
 from .models import User, Portfolio, Wallet
 from .utils import load_json, save_json, generate_user_id
 from valutatrade_hub.core.currencies import get_currency
-from valutatrade_hub.core.exceptions import InsufficientFundsError, CurrencyNotFoundError, ApiRequestError
+from valutatrade_hub.core.exceptions import InsufficientFundsError
 from valutatrade_hub.decorators import log_action
-from valutatrade_hub.infra.settings import SettingsLoader
 from valutatrade_hub.infra.database import DatabaseManager
+from valutatrade_hub.logging_config import logger
+
 
 
 
@@ -205,46 +205,118 @@ def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
     db.save(portfolios, "portfolios.json")
 
 
+
+
 def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     """
-    Получает текущий курс обмена.
-    
+    Получает текущий курс обмена через USD как базовую валюту.
+    Использует только локально сохранённые данные (без API‑запросов).
+
     Args:
-        from_currency: исходная валюта
-        to_currency: целевая валюта
-        
+        from_code: код исходной валюты (например, 'EUR')
+        to_code: код целевой валюты (например, 'BTC')
+
     Returns:
         Словарь с информацией о курсе или None, если курс недоступен
     """
-    from_currency = get_currency(from_code)
-    to_currency = get_currency(to_code)
-    
-    settings = SettingsLoader()
-    rates_ttl = settings.get("rates_ttl_seconds", 300)
-    db = DatabaseManager()
-    rates = db.load("rates.json", default={})
-    
-    rate_key = f"{from_code}_{to_code}"
-    now = datetime.now().timestamp()
-    
-    if (rate_key in rates and 
-        now - rates[rate_key]["timestamp"] < rates_ttl):
-        return rates[rate_key]
-    
-    # Имитация API-запроса
-    try:
-        # Здесь должен быть реальный запрос к API курсов
-        response = requests.get(
-            f"https://api.example.com/rate?from={from_code}&to={to_code}"
-        )
-        response.raise_for_status()
-        rate_data = response.json()
-        rates[rate_key] = rate_data
-        db.save(rates, "rates.json")
-        return rate_data
-    except Exception as e:
-        raise ApiRequestError(str(e))
+    from_code = from_code.upper()
+    to_code = to_code.upper()
 
+    # Случай: валюта → сама себя
+    if from_code == to_code:
+        return {
+            "rate": 1.0,
+            "from": from_code,
+            "to": to_code,
+            "timestamp": datetime.now().timestamp(),
+            "source": "local",
+            "meta": {"note": "same_currency"}
+        }
+
+    # Загрузка локальных курсов из rates.json
+    db = DatabaseManager()
+    try:
+        data = db.load("rates.json", default={})
+    except Exception as e:
+        logger.error(f"Не удалось загрузить rates.json: {e}")
+        return None
+
+    if not data or "rates" not in data or "base" not in data:
+        logger.warning("Локальный кеш rates.json пуст или некорректен. "
+                       "Попробуйте обновить данные командой update-rates")
+        return None
+
+    base = data["base"]     # Ожидаем base == "USD"
+    rates = data["rates"]   # Словарь кодов → значений
+
+    if from_code == "USD":
+        logger.info(f"Получен курс {from_code}→{to_code}: "
+                    f"{calculated_rate:.6f}")
+        return {
+            "rate": rates.get(to_code),
+            "from": from_code,
+            "to": to_code,
+            "timestamp": datetime.now().timestamp(),
+            "source": "local",
+            "meta": {"note": "direct_rate_found"}
+        }
+
+    if to_code == "USD":
+        logger.info(f"Получен курс {from_code}→{to_code}: "
+                    f"{calculated_rate:.6f}")
+        return {
+            "rate": 1 / rates.get(from_code),
+            "from": from_code,
+            "to": to_code,
+            "timestamp": datetime.now().timestamp(),
+            "source": "local",
+            "meta": {"note": "direct_rate_found"}
+        }
+    
+    # Проверяем наличие исходных курсов USD→from и USD→to
+    try:
+        rate_from = float(rates.get(from_code))
+    except (TypeError, ValueError):
+        logger.warning(
+            f"Не найдены или некорректны курсы для {from_code} в локальном кеше"
+        )
+        return None
+    
+    try:
+        rate_to = float(rates.get(to_code))
+    except (TypeError, ValueError):
+        logger.warning(
+            f"Не найдены или некорректны курсы для {to_code} в локальном кеше"
+        )
+        return None
+
+    # Пересчёт через USD: from → USD → to
+    # Формула: rate = (from → USD) / (to → USD)
+    # Например: EUR→BTC = EUR→USD / BTC→USD
+    try:
+        calculated_rate = rate_from / rate_to
+    except ZeroDivisionError:
+        logger.warning(f"Нулевой курс для {to_code} (деление на ноль)")
+        return None
+
+    # Формируем результат
+    result = {
+        "rate": calculated_rate,
+        "from": from_code,
+        "to": to_code,
+        "timestamp": datetime.now().timestamp(),
+        "source": "local_cached",
+        "meta": {
+            "base": base,
+            "usd_rate_from": rate_from,     # USD→from
+            "usd_rate_to": rate_to,         # USD→to
+            "calculation": f"{from_code}/{to_code} = {rate_from} / {rate_to}"
+        }
+    }
+
+    logger.info(f"Рассчитан курс {from_code}→{to_code}: "
+                f"{calculated_rate:.6f} (через USD)")
+    return result
 
 
 

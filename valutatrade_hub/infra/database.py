@@ -1,6 +1,6 @@
 import json
 import os
-from typing import Any, Dict, List
+from typing import Any
 from threading import Lock
 from valutatrade_hub.infra.settings import SettingsLoader
 

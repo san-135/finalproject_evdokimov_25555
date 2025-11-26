@@ -1,5 +1,4 @@
 import functools
-import logging
 from valutatrade_hub.logging_config import logger
 
 def log_action(action_name: str, verbose: bool = False):

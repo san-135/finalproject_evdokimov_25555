@@ -6,12 +6,10 @@ CLI-интерфейс для ValutaTrade Hub — системы управле�
 """
 
 import argparse
-from datetime import datetime, timedelta
 from typing import Optional
 import os
 
 from valutatrade_hub.core.models import User
-from valutatrade_hub.core.currencies import get_currency
 from valutatrade_hub.core.exceptions import (
     InsufficientFundsError,
     CurrencyNotFoundError,
@@ -28,10 +26,13 @@ from valutatrade_hub.core.usecases import (
 from valutatrade_hub.infra.settings import SettingsLoader
 from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.decorators import log_action
-from valutatrade_hub.logging_config import logger
+from valutatrade_hub.parser_service.config import ParserConfig
+
 
 # Глобальная переменная для текущей сессии
 CURRENT_USER: Optional[User] = None
+
+config = ParserConfig()
 
 
 def register_command(args):
@@ -182,7 +183,8 @@ def get_rate_command(args):
     """Обрабатывает команду 'get-rate': получает текущий курс валюты.
 
     Args:
-        args: Namespace с атрибутами `from_curr` и `to_curr`.
+        args: Namespace с атрибутами `from_curr` и `to_curr`, 
+                default: settings["default_base_currency"]
 
     Raises:
         CurrencyNotFoundError: одна из валют не поддерживается.
@@ -196,13 +198,83 @@ def get_rate_command(args):
         rate_data = get_rate(from_currency, to_currency)
         updated_at = rate_data["updated_at"]
         rate = rate_data["rate"]
-        print(f"Курс {from_currency}→{to_currency}: {rate:.6f} (обновлено: {updated_at})")
+        print(f"Курс {from_currency}→{to_currency}: " \
+              f"{rate:.6f} (обновлено: {updated_at})")
     except CurrencyNotFoundError as e:
         print(f"{e}. Проверьте коды валют.")
     except ApiRequestError as e:
-        print(f"{e}. Попробуйте повторить запрос позже или проверить подключение к сети.")
+        print(f"{e}. \nПопробуйте повторить запрос позже " \
+              f"или проверить подключение к сети.")
     except Exception as e:
         print(f"Неожиданная ошибка: {e}")
+
+
+
+def update_rates_command(args: argparse.Namespace) -> None:
+    """Обрабатывает команду update-rates."""
+
+    from valutatrade_hub.parser_service.api_clients import (
+        CoinGeckoClient, 
+        ExchangeRateApiClient
+    )
+    from valutatrade_hub.parser_service.updater import RatesUpdater
+
+
+    clients = [
+        CoinGeckoClient(config),
+        ExchangeRateApiClient(config)
+    ]
+    updater = RatesUpdater(clients, config)
+
+    try:
+        result = updater.run_update(source=args.source)
+        print(f"Update successful. Total rates updated: {len(result['pairs'])}.")
+        print(f"Last refresh: {result['last_refresh']}")
+    except Exception as e:
+        print(f"Update failed: {e}")
+
+
+def show_rates_command(args: argparse.Namespace) -> None:
+    """Обрабатывает команду show-rates."""
+    from valutatrade_hub.parser_service.storage import load_json
+
+    data = load_json(config.RATES_FILE_PATH)
+
+    if not data or not data.get("pairs"):
+        print("Локальный кеш курсов пуст. Выполните 'update-rates', чтобы загрузить данные.")
+        return
+
+    pairs = data["pairs"]
+    base = args.base.upper() if args.base else config.BASE_CURRENCY
+    filtered = {}
+
+    # Фильтрация по валюте
+    if args.currency:
+        currency = args.currency.upper()
+        for pair in pairs:
+            if currency in pair:
+                filtered[pair] = pairs[pair]
+    else:
+        filtered = pairs
+
+    # Фильтрация по базе
+    if base:
+        filtered = {k: v for k, v in filtered.items() if base in k}
+
+    # Сортировка и ограничение по --top
+    sorted_items = sorted(
+        filtered.items(),
+        key=lambda x: x[1]["rate"],
+        reverse=True
+    )
+    if args.top:
+        sorted_items = sorted_items[:args.top]
+
+    # Вывод
+    print(f"Rates from cache (updated at {data['last_refresh']}):")
+    for pair, info in sorted_items:
+        print(f"- {pair}: {info['rate']:.6f} ({info['source']})")
+
 
 
 
@@ -246,6 +318,25 @@ def main():
             db.save(default_content, filename)
             print(f"Файл '{filename}' создан.")
 
+
+    
+    # Инициализация Parser Service
+    if settings.get("parser_enabled", True):
+        from valutatrade_hub.parser_service.api_clients import CoinGeckoClient, ExchangeRateApiClient
+        from valutatrade_hub.parser_service.updater import RatesUpdater
+        from valutatrade_hub.parser_service.scheduler import RateScheduler
+
+        clients = [CoinGeckoClient(config), ExchangeRateApiClient(config)]
+        updater = RatesUpdater(clients, config)
+
+        # Запуск планировщика (например, каждые 10 минут)
+        scheduler = RateScheduler(
+            updater.run_update, 
+            interval_minutes=settings.get("parser_interval_minutes", 10)
+        )
+        scheduler.start()
+
+
     # Настройка парсера команд
     parser = argparse.ArgumentParser(
         description="ValutaTrade Hub — система управления криптовалютным портфелем"
@@ -256,39 +347,95 @@ def main():
         help="Выберите команду для выполнения"
     )
 
+
     # Команда: register
-    register_parser = subparsers.add_parser("register", help="Зарегистрировать нового пользователя")
-    register_parser.add_argument("--username", type=str, required=True, help="Имя пользователя")
-    register_parser.add_argument("--password", type=str, required=True, help="Пароль (минимум 4 символа)")
+    register_parser = subparsers.add_parser(
+        "register", help="Зарегистрировать нового пользователя"
+    )
+    register_parser.add_argument(
+        "--username", type=str, required=True, help="Имя пользователя"
+    )
+    register_parser.add_argument(
+        "--password", type=str, required=True, help="Пароль (минимум 4 символа)"
+    )
 
     # Команда: login
     login_parser = subparsers.add_parser("login", help="Войти в систему")
-    login_parser.add_argument("--username", type=str, required=True, help="Имя пользователя")
-    login_parser.add_argument("--password", type=str, required=True, help="Пароль")
+    login_parser.add_argument(
+        "--username", type=str, required=True, help="Имя пользователя"
+    )
+    login_parser.add_argument(
+        "--password", type=str, required=True, help="Пароль"
+    )
 
     # Команда: show-portfolio
-    portfolio_parser = subparsers.add_parser("show-portfolio", help="Показать портфель пользователя")
+    portfolio_parser = subparsers.add_parser(
+        "show-portfolio", help="Показать портфель пользователя"
+    )
     portfolio_parser.add_argument(
-        "--base", type=str, default="USD", help="Валюта для конвертации (по умолчанию: USD)"
+        "--base", type=str, default="USD", 
+        help="Валюта для конвертации (по умолчанию: USD)"
     )
 
     # Команда: buy
     buy_parser = subparsers.add_parser("buy", help="Купить валюту")
-    buy_parser.add_argument("--currency", type=str, required=True, help="Код валюты (например, BTC)")
-    buy_parser.add_argument("--amount", type=float, required=True, help="Количество для покупки")
+    buy_parser.add_argument(
+        "--currency", type=str, required=True, help="Код валюты (например, BTC)"
+    )
+    buy_parser.add_argument(
+        "--amount", type=float, required=True, help="Количество для покупки"
+    )
 
     # Команда: sell
     sell_parser = subparsers.add_parser("sell", help="Продать валюту")
-    sell_parser.add_argument("--currency", type=str, required=True, help="Код валюты")
-    sell_parser.add_argument("--amount", type=float, required=True, help="Количество для продажи")
+    sell_parser.add_argument(
+        "--currency", type=str, required=True, help="Код валюты"
+    )
+    sell_parser.add_argument(
+        "--amount", type=float, required=True, help="Количество для продажи"
+    )
 
     # Команда: get-rate
-    rate_parser = subparsers.add_parser("get-rate", help="Получить текущий курс валюты")
-    rate_parser.add_argument("--from", type=str, required=True, dest="from_currency", help="Исходная валюта")
-    rate_parser.add_argument("--to", type=str, required=True, dest="to_currency", help="Целевая валюта")
+    rate_parser = subparsers.add_parser(
+        "get-rate", help="Получить текущий курс валюты"
+    )
+    rate_parser.add_argument(
+        "--from", type=str, required=True, dest="from_curr", help="Исходная валюта"
+    )
+    rate_parser.add_argument(
+        "--to", type=str, required=True, dest="to_curr", help="Целевая валюта"
+    )
+
+    # Команда update-rates
+    update_rates_parser = subparsers.add_parser(
+        "update-rates", help="Обновить курсы валют из API"
+    )
+    update_rates_parser.add_argument(
+        "--source", type=str, choices=["coingecko", "exchangerate"],
+        help="Источник для обновления (по умолчанию — все)"
+    )
+    update_rates_parser.set_defaults(func=update_rates_command)
+
+    # Команда show-rates
+    show_rates_parser = subparsers.add_parser(
+        "show-rates", help="Показать актуальные курсы из локального кеша"
+    )
+    show_rates_parser.add_argument(
+        "--currency", type=str, help="Фильтр по валюте (например, BTC)"
+    )
+    show_rates_parser.add_argument(
+        "--top", type=int, help="Показать N самых дорогих пар"
+    )
+    show_rates_parser.add_argument(
+        "--base", type=str, 
+        help=f"Базовая валюта для фильтрации (по умолчанию: {config.BASE_CURRENCY})"
+    )
+    show_rates_parser.set_defaults(func=show_rates_command)
 
     # Команда: help
-    help_parser = subparsers.add_parser("help", help="Показать список команд и их описание")
+    help_parser = subparsers.add_parser(
+        "help", help="Показать список команд и их описание"
+    )
     help_parser.add_argument(
         "subcommand",
         nargs="?",
@@ -300,7 +447,10 @@ def main():
     exit_parser = subparsers.add_parser("exit", help="Выйти из системы")
 
 
-    print("ValutaTrade Hub CLI. Введите команду или help для списка команд.")
+
+
+    print("------- ValutaTrade Hub CLI ------- \n" \
+          "Введите команду или help для списка команд.")
 
     while True:
         try:
@@ -326,31 +476,36 @@ def main():
                 continue
 
             # Выполнение команды
-            if parsed_args.command == "register":
-                register_command(parsed_args)
-            elif parsed_args.command == "login":
-                login_command(parsed_args)
-            elif parsed_args.command == "show-portfolio":
-                show_portfolio_command(parsed_args)
-            elif parsed_args.command == "buy":
-                buy_command(parsed_args)
-            elif parsed_args.command == "sell":
-                sell_command(parsed_args)
-            elif parsed_args.command == "get-rate":
-                get_rate_command(parsed_args)
-            elif parsed_args.command == "help":
-                if hasattr(parsed_args, 'command') and parsed_args.command == "help":
-                    if parsed_args.subcommand:  # если указана подкоманда
-                        # Выводим справку по конкретной команде
-                        parser.parse_args([parsed_args.subcommand, "--help"])
+            match parsed_args.command:
+                case "register":
+                    register_command(parsed_args)
+                case "login":
+                    login_command(parsed_args)
+                case "show-portfolio":
+                    show_portfolio_command(parsed_args)
+                case "buy":
+                    buy_command(parsed_args)
+                case "sell":
+                    sell_command(parsed_args)
+                case "get-rate":
+                    get_rate_command(parsed_args)
+                case "update-rates":
+                    update_rates_command(parsed_args)
+                case "show-rates":
+                    show_rates_command(parsed_args)
+                case "help":
+                    if hasattr(parsed_args, 'command') and parsed_args.command == "help":
+                        if parsed_args.subcommand:  # если указана подкоманда
+                            # Выводим справку по конкретной команде
+                            parser.parse_args([parsed_args.subcommand, "--help"])
+                        else:
+                            # Общая справка
+                            parser.print_help()
                     else:
-                        # Общая справка
                         parser.print_help()
-                else:
-                    parser.print_help()
-            else:
-                print(f"Неизвестная команда: {parsed_args.command}. "
-                      f"Используйте help для списка команд.")
+                case _:
+                    print(f"Неизвестная команда: {parsed_args.command}. "
+                        f"Используйте help для списка команд.")
 
 
         except KeyboardInterrupt:
