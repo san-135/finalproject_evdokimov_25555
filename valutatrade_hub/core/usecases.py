@@ -241,58 +241,88 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
         logger.error(f"Не удалось загрузить rates.json: {e}")
         return None
 
-    if not data or "rates" not in data or "base" not in data:
-        logger.warning("Локальный кеш rates.json пуст или некорректен. "
+    if not data or "pairs" not in data:
+        logger.warning("Локальный кеш rates.json пуст или не содержит раздела 'pairs'. "
                        "Попробуйте обновить данные командой update-rates")
         return None
 
-    base = data["base"]     # Ожидаем base == "USD"
-    rates = data["rates"]   # Словарь кодов → значений
-
+    pairs = data["pairs"]  # Словарь пар валют → данные
+    
+    # Если from_code — это USD
     if from_code == "USD":
-        logger.info(f"Получен курс {from_code}→{to_code}: "
-                    f"{calculated_rate:.6f}")
+        try:
+            rate_to_info = pairs.get(key_to)
+            if not rate_to_info:
+                raise KeyError(f"Курс {key_to} не найден")
+            rate_to = float(rate_to_info["rate"])
+
+        except (KeyError, TypeError, ValueError) as e:
+            logger.warning(f"Не найден или некорректен курс для {to_code}: {e}")
+            return None
+        
+        calculated_rate = 1 / rate_to  # USD→to
+
+        logger.info(f"Получен курс USD→{to_code}: {calculated_rate:.6f}")
         return {
-            "rate": rates.get(to_code),
+            "rate": calculated_rate,
             "from": from_code,
             "to": to_code,
             "timestamp": datetime.now().timestamp(),
-            "source": "local",
-            "meta": {"note": "direct_rate_found"}
+            "source": rate_to_info["source"],
+            "meta": {
+                "note": "direct_rate_found",
+                "updated_at": rate_to_info["updated_at"]
+            }
         }
 
+    # Если to_code — это USD
     if to_code == "USD":
-        logger.info(f"Получен курс {from_code}→{to_code}: "
-                    f"{calculated_rate:.6f}")
+        try:
+            rate_from_info = pairs.get(key_from)
+            if not rate_from_info:
+                raise KeyError(f"Курс {key_from} не найден")
+            rate_from = float(rate_from_info["rate"])
+
+        except (KeyError, TypeError, ValueError) as e:
+            logger.warning(f"Не найден или некорректен курс для {from_code}: {e}")
+            return None
+        calculated_rate = rate_from  # from→USD
+        logger.info(f"Получен курс {from_code}→USD: {calculated_rate:.6f}")
         return {
-            "rate": 1 / rates.get(from_code),
+            "rate": calculated_rate,
             "from": from_code,
             "to": to_code,
             "timestamp": datetime.now().timestamp(),
-            "source": "local",
-            "meta": {"note": "direct_rate_found"}
+            "source": rate_from_info["source"],
+            "meta": {
+                "note": "direct_rate_found",
+                "updated_at": rate_from_info["updated_at"]
+            }
         }
     
-    # Проверяем наличие исходных курсов USD→from и USD→to
+    # Формируем ключи вида "ВАЛЮТА_USD"
+    key_from = f"{from_code}_USD"
+    key_to = f"{to_code}_USD"
+
+    # Получаем курсы USD→from и USD→to
     try:
-        rate_from = float(rates.get(from_code))
-    except (TypeError, ValueError):
-        logger.warning(
-            f"Не найдены или некорректны курсы для {from_code} в локальном кеше"
-        )
+        rate_from_info = pairs.get(key_from)
+        if not rate_from_info:
+            raise KeyError(f"Курс {key_from} не найден")
+        rate_from = float(rate_from_info["rate"])
+
+        rate_to_info = pairs.get(key_to)
+        if not rate_to_info:
+            raise KeyError(f"Курс {key_to} не найден")
+        rate_to = float(rate_to_info["rate"])
+    except (KeyError, TypeError, ValueError) as e:
+        logger.warning(f"Не найдены или некорректны курсы "
+                       f"для {from_code} или {to_code}: {e}")
         return None
     
-    try:
-        rate_to = float(rates.get(to_code))
-    except (TypeError, ValueError):
-        logger.warning(
-            f"Не найдены или некорректны курсы для {to_code} в локальном кеше"
-        )
-        return None
 
     # Пересчёт через USD: from → USD → to
     # Формула: rate = (from → USD) / (to → USD)
-    # Например: EUR→BTC = EUR→USD / BTC→USD
     try:
         calculated_rate = rate_from / rate_to
     except ZeroDivisionError:
@@ -305,18 +335,20 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
         "from": from_code,
         "to": to_code,
         "timestamp": datetime.now().timestamp(),
-        "source": "local_cached",
+        "source": f"{rate_from_info['source']}/{rate_to_info['source']}",
         "meta": {
-            "base": base,
-            "usd_rate_from": rate_from,     # USD→from
-            "usd_rate_to": rate_to,         # USD→to
-            "calculation": f"{from_code}/{to_code} = {rate_from} / {rate_to}"
+            "base": "USD",
+            "usd_rate_from": rate_from,      # USD→from
+            "usd_rate_to": rate_to,        # USD→to
+            "calculation": f"{from_code}/{to_code} = {rate_from} / {rate_to}",
+            "updated_at_from": rate_from_info["updated_at"],
+            "updated_at_to": rate_to_info["updated_at"]
         }
     }
 
-    logger.info(f"Рассчитан курс {from_code}→{to_code}: "
-                f"{calculated_rate:.6f} (через USD)")
+    logger.info(f"Рассчитан курс {from_code}→{to_code}: {calculated_rate:.6f} (через USD)")
     return result
+
 
 
 
