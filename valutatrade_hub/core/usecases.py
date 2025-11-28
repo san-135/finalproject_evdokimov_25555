@@ -2,9 +2,11 @@ import hashlib
 from datetime import datetime
 from typing import Optional, Dict, Any
 
+from valutatrade_hub.parser_service.config import ParserConfig
+
 from .models import User, Portfolio, Wallet
 from .utils import load_json, save_json, generate_user_id
-from valutatrade_hub.core.currencies import get_currency
+from valutatrade_hub.core.currencies import get_currency, load_currencies_from_rates
 from valutatrade_hub.core.exceptions import InsufficientFundsError
 from valutatrade_hub.decorators import log_action
 from valutatrade_hub.infra.database import DatabaseManager
@@ -164,7 +166,8 @@ def add_currency_to_portfolio(user_id: int, currency_code: str) -> None:
 
 
 @log_action("BUY", verbose=True)
-def buy_currency(user_id: int, currency_code: str, amount: float, rate: float = None) -> None:
+def buy_currency(user_id: int, currency_code: str, amount: float, 
+                 rate: float = None) -> None:
     if amount <= 0:
         raise ValueError("Amount must be positive")
     
@@ -204,6 +207,15 @@ def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
     portfolio["wallets"][currency_code] -= amount
     db.save(portfolios, "portfolios.json")
 
+
+def add_currency_to_portfolio(user_id: int, currency_code: str, 
+                              initial_balance: float = 0.0) -> None:
+    try:
+        portfolio = get_portfolio(user_id)
+        portfolio.add_currency_with_balance(currency_code, initial_balance)
+        save_portfolio(portfolio)
+    except ValueError as e:
+        raise ValueError(f"Ошибка при добавлении валюты: {str(e)}")
 
 
 
@@ -359,7 +371,7 @@ def update_rates(rates_data: Dict[str, Any]) -> None:
     Args:
         rates_data: словарь с новыми курсами
     """
-    current_rates = load_json('data/rates.json')
+    current_rates = load_json(ParserConfig.RATES_FILE_PATH)
     
     for key, value in rates_data.items():
         if not isinstance(value, dict)  \
@@ -369,4 +381,5 @@ def update_rates(rates_data: Dict[str, Any]) -> None:
         current_rates[key] = value
     
     current_rates['last_refresh'] = datetime.now().isoformat()
-    save_json(current_rates, 'data/rates.json')
+    save_json(current_rates, ParserConfig.RATES_FILE_PATH)
+    load_currencies_from_rates()

@@ -16,6 +16,7 @@ from valutatrade_hub.core.exceptions import (
     ApiRequestError
 )
 from valutatrade_hub.core.usecases import (
+    add_currency_to_portfolio,
     register_user,
     login_user,  # вместо прямого чтения users.json
     get_portfolio_total_value,
@@ -102,6 +103,23 @@ def show_portfolio_command(args):
         print(f"Ошибка при отображении портфеля: {e}")
 
 
+def add_currency_command(args):
+    if not CURRENT_USER:
+        print("Сначала войдите в систему (login).")
+        return
+
+    try:
+        add_currency_to_portfolio(
+            CURRENT_USER.user_id, 
+            args.currency.upper(), 
+            args.balance
+        )
+        print(f"Валюта {args.currency} успешно добавлена с балансом {args.balance}.")
+    except ValueError as e:
+        print(f"Ошибка: {str(e)}")
+    except Exception as e:
+        print(f"Произошла ошибка: {str(e)}")
+
 
 @log_action("BUY", verbose=True)
 def buy_command(args):
@@ -133,7 +151,7 @@ def buy_command(args):
     except InsufficientFundsError as e:
         print(e)
     except CurrencyNotFoundError as e:
-        print(f"{e}. Используйте 'get-rate --help' для списка поддерживаемых валют.")
+        print(f"{e}. Используйте 'show-rates' для списка поддерживаемых валют.")
     except ApiRequestError as e:
         print(f"{e}. Попробуйте повторить позже или проверьте сеть.")
     except Exception as e:
@@ -377,6 +395,25 @@ def main():
         help="Валюта для конвертации (по умолчанию: USD)"
     )
 
+    # команда add-currency
+    add_currency_parser = subparsers.add_parser(
+        "add-currency", 
+        help="Добавить валюту в портфель с начальным балансом"
+    )
+    add_currency_parser.add_argument(
+        "--currency", 
+        type=str, 
+        required=True, 
+        help="Код валюты (например, BTC, USD)"
+    )
+    add_currency_parser.add_argument(
+        "--balance", 
+        type=float, 
+        required=True, 
+        help="Начальный баланс валюты"
+    )
+    add_currency_parser.set_defaults(func=add_currency_command)
+
     # Команда: buy
     buy_parser = subparsers.add_parser("buy", help="Купить валюту")
     buy_parser.add_argument(
@@ -487,6 +524,8 @@ def main():
                     buy_command(parsed_args)
                 case "sell":
                     sell_command(parsed_args)
+                case "add-currency":
+                    add_currency_command(parsed_args)
                 case "get-rate":
                     get_rate_command(parsed_args)
                 case "update-rates":
@@ -494,18 +533,19 @@ def main():
                 case "show-rates":
                     show_rates_command(parsed_args)
                 case "help":
-                    if hasattr(parsed_args, 'command') and parsed_args.command == "help":
-                        if parsed_args.subcommand:  # если указана подкоманда
-                            # Выводим справку по конкретной команде
+                    if parsed_args.subcommand:  # если указана подкоманда
+                        # Выводим справку по конкретной команде
+                        try:
                             parser.parse_args([parsed_args.subcommand, "--help"])
-                        else:
-                            # Общая справка
-                            parser.print_help()
+                        except SystemExit:
+                            # argparse выводит ошибку и вызывает sys.exit() - перехватываем
+                            continue
                     else:
+                        # Общая справка
                         parser.print_help()
                 case _:
                     print(f"Неизвестная команда: {parsed_args.command}. "
-                        f"Используйте help для списка команд.")
+                          f"Используйте help для списка команд.")
 
 
         except KeyboardInterrupt:

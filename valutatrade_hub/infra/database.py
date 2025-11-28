@@ -23,13 +23,13 @@ class DatabaseManager:
         # Обеспечиваем существование директории
         os.makedirs(self.data_dir, exist_ok=True)
 
-    def _get_filepath(self, filename: str) -> str:
+    def get_filepath(self, filename: str) -> str:
         """Формирует полный путь к файлу в data_dir."""
         return os.path.join(self.data_dir, filename)
 
     def load(self, filename: str, default: Any = None) -> Any:
         """Загружает JSON‑файл. Возвращает default, если файл не найден/нечитаем."""
-        filepath = self._get_filepath(filename)
+        filepath = self.get_filepath(filename)
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
                 return json.load(f)
@@ -38,7 +38,7 @@ class DatabaseManager:
 
     def save(self, data: Any, filename: str) -> None:
         """Сохраняет данные в JSON‑файл."""
-        filepath = self._get_filepath(filename)
+        filepath = self.get_filepath(filename)
         with open(filepath, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
 

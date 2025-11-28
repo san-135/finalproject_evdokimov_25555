@@ -4,6 +4,7 @@ from typing import Dict, Any
 from valutatrade_hub.logging_config import logger
 
 
+
 def load_json(path: str) -> Dict[Any, Any]:
     """Загружает JSON из файла. Возвращает пустой словарь, если файл не найден."""
     if not os.path.exists(path):

@@ -2,6 +2,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Tuple, Dict
 
+from valutatrade_hub.infra.database import DatabaseManager
+
 @dataclass
 class ParserConfig:
     """Конфигурация Parser Service: ключи, URL, списки валют, пути к файлам."""
@@ -37,7 +39,7 @@ class ParserConfig:
     REQUEST_TIMEOUT: int = 10  # секунд
 
     # Пути к файлам данных
-    RATES_FILE_PATH: str = "data/rates.json"
+    RATES_FILE_PATH: str = DatabaseManager().get_filepath('rates.json')
     HISTORY_FILE_PATH: str = "data/exchange_rates.json"
 
     # Параметры запросов

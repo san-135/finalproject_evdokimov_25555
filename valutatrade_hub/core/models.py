@@ -3,6 +3,8 @@ import json
 from datetime import datetime
 from typing import Dict, Optional
 
+from valutatrade_hub.parser_service.config import ParserConfig
+
 
 class User:
     def __init__(
@@ -52,9 +54,11 @@ class User:
             "registration_date": self._registration_date.isoformat()
         }
 
-    def change_password(self, new_password: str):
-        if len(new_password) < 4:
-            raise ValueError("Пароль должен быть не короче 4 символов.")
+    def change_password(self, old_password: str, new_password: str):
+        if not self.verify_password(old_password):
+            raise ValueError("Неверный текущий пароль")
+        if len(new_password) < 8:
+            raise ValueError("Новый пароль должен быть не менее 8 символов")
         self._hashed_password = self._hash_password(new_password, self._salt)
 
     def verify_password(self, password: str) -> bool:
@@ -121,9 +125,19 @@ class Portfolio:
             raise ValueError(f"Валюта {currency_code} уже добавлена в портфель.")
         self._wallets[currency_code] = Wallet(currency_code)
 
+    def add_currency_with_balance(self, currency_code: str, initial_balance: float = 0.0):
+        currency_code = currency_code.upper()
+        if currency_code in self._wallets:
+            raise ValueError(f"Валюта {currency_code} уже добавлена в портфель.")
+        
+        if initial_balance < 0:
+            raise ValueError("Начальный баланс не может быть отрицательным.")
+        
+        self._wallets[currency_code] = Wallet(currency_code, initial_balance)
+
     def get_total_value(self, base_currency: str = 'USD') -> float:
         # Здесь должен быть запрос к API или использование локального кеша курсов
-        with open('data/rates.json', 'r') as f:
+        with open(ParserConfig.RATES_FILE_PATH, 'r') as f:
             rates = json.load(f)
         total = 0.0
         for currency, wallet in self._wallets.items():
@@ -135,7 +149,7 @@ class Portfolio:
                     total += wallet.balance * rates[rate_key]['rate']
                 else:
                     print(f"Курс для {rate_key} не найден. "
-                          "Пропускаем валюту {currency}.")
+                          f"Пропускаем валюту {currency}.")
                     continue
 
         return total
