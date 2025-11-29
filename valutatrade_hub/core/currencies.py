@@ -11,10 +11,7 @@ from valutatrade_hub.parser_service.config import ParserConfig
 
 class Currency(ABC):
     def __init__(self, code: str, source: str = None):
-        if not code or not isinstance(code, str) \
-                    or not (2 <= len(code) <= 5) \
-                    or not code.isupper():
-            raise ValueError("code must be 2–5 uppercase letters")
+
         self.source = source
         self.code = code
 
@@ -25,7 +22,7 @@ class Currency(ABC):
 
 
 class SomeCurrencyType(Currency):
-    def __init__(self, source: str, code: str):
+    def __init__(self, code: str, source: str = None):
         super().__init__(code, source)
 
     def get_display_info(self) -> str:
@@ -34,7 +31,7 @@ class SomeCurrencyType(Currency):
 
 
 class FiatCurrency(Currency):
-    def __init__(self, source: str, code: str):
+    def __init__(self, code: str, source: str = None):
         super().__init__(code, source)
 
     def get_display_info(self) -> str:
@@ -42,7 +39,7 @@ class FiatCurrency(Currency):
 
 
 class CryptoCurrency(Currency):
-    def __init__(self, source: str, code: str):
+    def __init__(self, code: str, source: str = None):
         super().__init__(code, source)
 
     def get_display_info(self) -> str:
@@ -50,33 +47,34 @@ class CryptoCurrency(Currency):
 
 
 # Реестр валют
-_CURRENCIES: Dict[str, Currency] = {}
+CURRENCIES: Dict[str, Currency] = {}
 
 
 def register_currency(currency: Currency):
-    _CURRENCIES[currency.code] = currency
+    CURRENCIES[currency.code] = currency
 
 def get_currency(code: str) -> Currency:
     code = code.upper()
-    if code not in _CURRENCIES:
+    if code not in CURRENCIES:
         raise CurrencyNotFoundError(code)
-    return _CURRENCIES[code]
+    return CURRENCIES[code]
 
-# Автозагрузка валют из rates.json при старте
+
 def load_currencies_from_rates():
-    rates_data = load_json(ParserConfig.RATES_FILE_PATH)
+    rates_data = load_json(ParserConfig().RATES_FILE_PATH)
     CurrType = SomeCurrencyType
+
     if 'pairs' in rates_data:
-        for pair in rates_data['pairs']:
+        for pair, info in rates_data['pairs'].items():
             from_curr, to_curr = pair.split('_')
-            pair_source = pair["source"]
+            pair_source = info['source']
             match pair_source:
                 case "CoinGecko":
-                    CurrType = FiatCurrency
-                case "ExchangeRate-API":
                     CurrType = CryptoCurrency
-            if from_curr not in _CURRENCIES:
+                case "ExchangeRate-API":
+                    CurrType = FiatCurrency
+            if from_curr not in CURRENCIES:
                 register_currency(CurrType(from_curr, pair_source))
-            if to_curr not in _CURRENCIES:
+            if to_curr not in CURRENCIES:
                 register_currency(CurrType(to_curr))
 

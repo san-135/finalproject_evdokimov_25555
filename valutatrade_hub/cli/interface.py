@@ -9,6 +9,7 @@ import argparse
 from typing import Optional
 import os
 
+from valutatrade_hub.core.currencies import load_currencies_from_rates
 from valutatrade_hub.core.models import User
 from valutatrade_hub.core.exceptions import (
     InsufficientFundsError,
@@ -17,13 +18,14 @@ from valutatrade_hub.core.exceptions import (
 )
 from valutatrade_hub.core.usecases import (
     add_currency_to_portfolio,
+    get_portfolio,
     register_user,
     login_user,  # вместо прямого чтения users.json
-    get_portfolio_total_value,
     buy_currency,
     sell_currency,
     get_rate
 )
+from valutatrade_hub.core.utils import load_json
 from valutatrade_hub.infra.settings import SettingsLoader
 from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.decorators import log_action
@@ -93,12 +95,33 @@ def show_portfolio_command(args):
         return
 
     try:
-        base_currency = args.base.upper()
-        total = get_portfolio_total_value(CURRENT_USER.user_id, base_currency)
-        print(f"\nПортфель пользователя {CURRENT_USER.username} (в {base_currency}):")
-        print(f"Общий баланс: {total:.2f} {base_currency}")
-    except CurrencyNotFoundError as e:
-        print(f"{e}. Проверьте, что валюта {base_currency} поддерживается.")
+        portfolio = get_portfolio(CURRENT_USER.user_id)
+        total = portfolio.get_total_value()
+        base_currency = SettingsLoader()._settings["default_base_currency"]
+        
+        print(f"\nПортфель пользователя {CURRENT_USER.username} (база: {base_currency}):")
+        
+        # Получаем актуальные курсы
+        rates = DatabaseManager().load("rates.json", default={})
+        
+        # Перебираем все кошельки в портфеле
+        for currency, wallet in portfolio.wallets.items():
+            balance = wallet.balance
+            
+            # Получаем актуальный курс
+            rate_key = f"{currency}_{base_currency}"
+            if rate_key in rates['pairs']:
+                rate = rates['pairs'][rate_key]['rate']
+            else:
+                rate = 1.0  # Если курс не найден, используем 1:1
+            
+            # Конвертируем баланс в базовую валюту
+            in_base = balance / rate
+            print(f" - {currency}: {balance}  → {in_base:.2f} {base_currency}")
+        
+        print("-" * 30)
+        print(f"ИТОГО: {total:.2f} {base_currency}")
+    
     except Exception as e:
         print(f"Ошибка при отображении портфеля: {e}")
 
@@ -147,7 +170,7 @@ def buy_command(args):
 
     try:
         buy_currency(CURRENT_USER.user_id, currency, amount)
-        print(f"Куплено {amount:.4f} {currency}.")
+        print(f"Куплено {amount} {currency}.")
     except InsufficientFundsError as e:
         print(e)
     except CurrencyNotFoundError as e:
@@ -185,7 +208,6 @@ def sell_command(args):
 
     try:
         sell_currency(CURRENT_USER.user_id, currency, amount)
-        print(f"Продано {amount:.4f} {currency}.")
     except InsufficientFundsError as e:
         print(e)
     except CurrencyNotFoundError as e:
@@ -336,7 +358,7 @@ def main():
             db.save(default_content, filename)
             print(f"Файл '{filename}' создан.")
 
-
+    load_currencies_from_rates()
     
     # Инициализация Parser Service
     if settings.get("parser_enabled", True):

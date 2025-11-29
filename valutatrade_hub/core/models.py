@@ -3,7 +3,9 @@ import json
 from datetime import datetime
 from typing import Dict, Optional
 
-from valutatrade_hub.parser_service.config import ParserConfig
+from valutatrade_hub.core.currencies import CURRENCIES
+from valutatrade_hub.core.exceptions import CurrencyNotFoundError
+from valutatrade_hub.infra.database import DatabaseManager
 
 
 class User:
@@ -118,40 +120,31 @@ class Portfolio:
     @property
     def wallets(self) -> Dict[str, Wallet]:
         return self._wallets.copy()
-
-    def add_currency(self, currency_code: str):
+    
+    def add_currency(self, currency_code: str, initial_balance: float = 0.0):
         currency_code = currency_code.upper()
         if currency_code in self._wallets:
             raise ValueError(f"Валюта {currency_code} уже добавлена в портфель.")
-        self._wallets[currency_code] = Wallet(currency_code)
-
-    def add_currency_with_balance(self, currency_code: str, initial_balance: float = 0.0):
-        currency_code = currency_code.upper()
-        if currency_code in self._wallets:
-            raise ValueError(f"Валюта {currency_code} уже добавлена в портфель.")
-        
-        if initial_balance < 0:
-            raise ValueError("Начальный баланс не может быть отрицательным.")
-        
+        if currency_code not in CURRENCIES:
+            raise CurrencyNotFoundError(currency_code)
         self._wallets[currency_code] = Wallet(currency_code, initial_balance)
+        
+        # Автоматически создаем USD кошелек при регистрации
+        if currency_code != 'USD' and 'USD' not in self._wallets:
+            self._wallets['USD'] = Wallet('USD', 0.0)
 
     def get_total_value(self, base_currency: str = 'USD') -> float:
-        # Здесь должен быть запрос к API или использование локального кеша курсов
-        with open(ParserConfig.RATES_FILE_PATH, 'r') as f:
-            rates = json.load(f)
+        db = DatabaseManager()
+        rates = db.load("rates.json", default={})
+        
         total = 0.0
         for currency, wallet in self._wallets.items():
             if currency == base_currency:
                 total += wallet.balance
             else:
                 rate_key = f"{currency}_{base_currency}"
-                if rate_key in rates:
-                    total += wallet.balance * rates[rate_key]['rate']
-                else:
-                    print(f"Курс для {rate_key} не найден. "
-                          f"Пропускаем валюту {currency}.")
-                    continue
-
+                if rate_key in rates['pairs']:
+                    total += wallet.balance / rates['pairs'][rate_key]['rate']
         return total
 
     def get_wallet(self, currency_code: str) -> Optional[Wallet]:

@@ -53,7 +53,10 @@ class SettingsLoader:
             print(f"Не удалось создать файл настроек {self.SETTINGS_FILE}: {e}")
 
     def get(self, key: str, default: Any = None) -> Any:
-        """Возвращает значение настройки по ключу. Если ключа нет — возвращает default."""
+        """
+        Возвращает значение настройки по ключу. 
+        Если ключа нет — возвращает default.
+        """
         return self._settings.get(key, default)
 
 

@@ -69,7 +69,7 @@ class CoinGeckoClient(BaseApiClient):
                     )
                     continue
 
-                rate = data[cg_id][vs_currencies]
+                rate = 1 / data[cg_id][vs_currencies]
 
                 pair = f"{code}_{self.config.BASE_CURRENCY}"
                 rates[pair] = {

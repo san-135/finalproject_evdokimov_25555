@@ -88,20 +88,21 @@ def login_user(username: str, password: str) -> Optional[User]:
 def get_portfolio(user_id: int) -> Portfolio:
     """
     Загружает портфель пользователя.
-    
-    Args:
-        user_id: ID пользователя
-        
-    Returns:
-        Объект Portfolio
     """
     portfolios = load_json('data/portfolios.json')
 
     portfolio_data = next((p for p in portfolios if p['user_id'] == user_id), None)
     
-    portfolio = Portfolio(user_id)
+    if not portfolio_data:
+        # Создаём новый портфель
+        portfolio = Portfolio(user_id)
+        portfolios.append({'user_id': user_id, 'wallets': {}})
+        save_json(portfolios, 'data/portfolios.json')
+        return portfolio
     
-    if portfolio_data and 'wallets' in portfolio_data:
+    # Загружаем существующий портфель
+    portfolio = Portfolio(user_id)
+    if 'wallets' in portfolio_data:
         for currency, data in portfolio_data['wallets'].items():
             wallet = Wallet(currency, data['balance'])
             portfolio._wallets[currency] = wallet
@@ -118,101 +119,124 @@ def save_portfolio(portfolio: Portfolio) -> None:
         portfolio: объект Portfolio
     """
     portfolios = load_json('data/portfolios.json')
-    updated_portfolios = []
+    # Находим индекс портфеля пользователя
+    portfolio_index = next((i for i, p in enumerate(portfolios) 
+                            if p['user_id'] == portfolio.user), None)
     
-    for p in portfolios:
-        if p['user_id'] == portfolio.user:
-            p['wallets'] = {
-                currency: wallet.get_balance_info()
-                for currency, wallet in portfolio.wallets.items()
-            }
-        updated_portfolios.append(p)
+    if portfolio_index is None:
+        # Если портфеля нет - создаем новый
+        portfolios.append({
+            'user_id': portfolio.user,
+            'wallets': {currency: wallet.get_balance_info() 
+                        for currency, wallet in portfolio.wallets.items()}
+        })
+    else:
+        # Обновляем существующий портфель
+        portfolios[portfolio_index] = {
+            'user_id': portfolio.user,
+            'wallets': {currency: wallet.get_balance_info() 
+                        for currency, wallet in portfolio.wallets.items()}
+        }
     
-    save_json(updated_portfolios, 'data/portfolios.json')
-
-
-
-def get_portfolio_total_value(user_id: int, base_currency: str = 'USD') -> float:
-    """
-    Возвращает общую стоимость портфеля в базовой валюте.
-    
-    Args:
-        user_id: ID пользователя
-        base_currency: базовая валюта для конвертации (по умолчанию USD)
-        
-    Returns:
-        Общая стоимость в базовой валюте
-    """
-    portfolio = get_portfolio(user_id)
-    return portfolio.get_total_value(base_currency)
-
-
-
-def add_currency_to_portfolio(user_id: int, currency_code: str) -> None:
-    """
-    Добавляет новую валюту в портфель пользователя.
-    
-    Args:
-        user_id: ID пользователя
-        currency_code: код валюты
-        
-    Raises:
-        ValueError: если валюта уже существует
-    """
-    portfolio = get_portfolio(user_id)
-    portfolio.add_currency(currency_code)
-    save_portfolio(portfolio)
+    save_json(portfolios, 'data/portfolios.json')
 
 
 
 @log_action("BUY", verbose=True)
-def buy_currency(user_id: int, currency_code: str, amount: float, 
-                 rate: float = None) -> None:
+def buy_currency(user_id: int, currency_code: str, amount: float) -> None:
     if amount <= 0:
         raise ValueError("Amount must be positive")
     
-    currency = get_currency(currency_code)  # Проверяет существование валюты
+    get_currency(currency_code)  # Проверяем существование валюты
     
-    db = DatabaseManager()
-    portfolios = db.load("portfolios.json", default=[])
-    
-    portfolio = next((p for p in portfolios if p["user_id"] == user_id), None)
-    if not portfolio:
-        raise ValueError(f"Portfolio for user {user_id} not found")
+    db = DatabaseManager()    
+    portfolio = get_portfolio(user_id)
     
     # Автосоздание кошелька
-    if currency_code not in portfolio["wallets"]:
-        portfolio["wallets"][currency_code] = 0.0
+    if currency_code not in portfolio._wallets:
+        portfolio.add_currency(currency_code, 0.0)
     
-    portfolio["wallets"][currency_code] += amount
-    db.save(portfolios, "portfolios.json")
+    # Добавляем сумму к балансу
+    portfolio._wallets[currency_code].deposit(amount)
+    
+    # Конвертируем сумму в USD для вычета
+    rates = db.load("rates.json", default={})
+    rate_key = f"{currency_code}_USD"
+    usd_rate = rates['pairs'][rate_key]['rate']
+
+    usd_amount = amount / usd_rate
+    
+    # Вычитаем из USD баланса
+    if "USD" in portfolio._wallets:
+        if portfolio._wallets["USD"].balance >= usd_amount:
+            portfolio._wallets["USD"].withdraw(usd_amount)
+        else:
+            raise InsufficientFundsError(
+                portfolio._wallets["USD"].balance, 
+                usd_amount, 
+                "USD"
+            )
+    
+    save_portfolio(portfolio)
+
 
 
 @log_action("SELL", verbose=True)
 def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
     if amount <= 0:
         raise ValueError("Amount must be positive")
-    currency = get_currency(currency_code)
     
-    db = DatabaseManager()
-    portfolios = db.load("portfolios.json", default=[])
-    portfolio = next((p for p in portfolios if p["user_id"] == user_id), None)
+    db = DatabaseManager()  
+    get_currency(currency_code)
+    
+    portfolio = get_portfolio(user_id)
     if not portfolio:
         raise ValueError(f"Portfolio for user {user_id} not found")
     
-    current_balance = portfolio["wallets"].get(currency_code, 0.0)
-    if current_balance < amount:
-        raise InsufficientFundsError(current_balance, amount, currency_code)
+    wallet = portfolio.get_wallet(currency_code)
+    if not wallet:
+        raise ValueError(f"Кошелек с валютой {currency_code} не найден")
+
+    # Проверяем достаточно ли средств
+    if wallet.balance < amount:
+        raise InsufficientFundsError(
+            available=wallet.balance, 
+            required=amount, 
+            code=currency_code
+        )
+
+    rate_key = f"{currency_code}_USD"
+    rates = db.load("rates.json", default={})
+    usd_amount = amount / rates['pairs'][rate_key]['rate']
+
+    usd_wallet = portfolio.get_wallet("USD")
+    if not usd_wallet:
+        portfolio.add_currency("USD", 0.0)
+        usd_wallet = portfolio.get_wallet("USD")
     
-    portfolio["wallets"][currency_code] -= amount
-    db.save(portfolios, "portfolios.json")
+    usd_wallet.deposit(usd_amount)
+    # Производим продажу
+    wallet.withdraw(amount)
+    save_portfolio(portfolio)
+    print(f"Успешно продано {amount} {currency_code} -> {usd_amount} USD")
 
 
 def add_currency_to_portfolio(user_id: int, currency_code: str, 
                               initial_balance: float = 0.0) -> None:
+    """
+    Добавляет новую валюту в портфель пользователя.
+    
+    Args:
+        user_id: ID пользователя
+        currency_code: код валюты
+        initial_balance: количество валюты (default: 0)
+        
+    Raises:
+        ValueError: если валюта уже существует
+    """
     try:
         portfolio = get_portfolio(user_id)
-        portfolio.add_currency_with_balance(currency_code, initial_balance)
+        portfolio.add_currency(currency_code, initial_balance)
         save_portfolio(portfolio)
     except ValueError as e:
         raise ValueError(f"Ошибка при добавлении валюты: {str(e)}")
