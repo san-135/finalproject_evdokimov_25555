@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 from typing import Dict
 
 from valutatrade_hub.core.utils import load_json
+from valutatrade_hub.logging_config import logger
 
 from valutatrade_hub.parser_service.config import ParserConfig
 
@@ -72,6 +73,8 @@ def load_currencies_from_rates():
                     CurrType = FiatCurrency
             if from_curr not in CURRENCIES:
                 register_currency(CurrType(from_curr, pair_source))
+                logger.info(f"Добавлена валюта: {from_curr}")
             if to_curr not in CURRENCIES:
                 register_currency(CurrType(to_curr))
+                logger.info(f"Добавлена валюта: {to_curr}")
 

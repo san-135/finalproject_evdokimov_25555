@@ -1,6 +1,7 @@
 from typing import List, Dict, Any
 from datetime import datetime
 
+from valutatrade_hub.core.currencies import load_currencies_from_rates
 from valutatrade_hub.parser_service.api_clients import BaseApiClient
 from valutatrade_hub.parser_service.config import ParserConfig
 from valutatrade_hub.parser_service.storage import load_json, save_json
@@ -68,6 +69,8 @@ class RatesUpdater:
         result = self._format_rates_cache(all_rates)
         save_json(result, self.config.RATES_FILE_PATH)
 
+        load_currencies_from_rates()
+        
         # Логируем итог
         total_updated = len(result["pairs"])
         if errors:

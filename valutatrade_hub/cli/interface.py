@@ -134,9 +134,9 @@ def add_currency_command(args):
         add_currency_to_portfolio(
             CURRENT_USER.user_id, 
             args.currency.upper(), 
-            args.balance
+            args.amount
         )
-        print(f"Валюта {args.currency} успешно добавлена с балансом {args.balance}.")
+        print(f"Валюта {args.currency} успешно добавлена с балансом {args.amount}.")
     except ValueError as e:
         print(f"Ошибка: {str(e)}")
     except Exception as e:
@@ -357,8 +357,6 @@ def main():
             print(f"Файл '{filename}' не найден. Создаём с базовой структурой...")
             db.save(default_content, filename)
             print(f"Файл '{filename}' создан.")
-
-    load_currencies_from_rates()
     
     # Автоматическая синхронизация курсов валют
     if settings.get("parser_enabled", True):
@@ -369,15 +367,17 @@ def main():
         from valutatrade_hub.parser_service.updater import RatesUpdater
         from valutatrade_hub.parser_service.scheduler import RateScheduler
 
+        print("Загружаем курсы валют...")
         clients = [CoinGeckoClient(config), ExchangeRateApiClient(config)]
         updater = RatesUpdater(clients, config)
 
-        # Запуск планировщика (например, каждые 10 минут)
+        # Запуск планировщика 
         scheduler = RateScheduler(
             updater.run_update, 
-            interval_minutes=settings.get("parser_interval_minutes", 10)
+            interval_minutes=settings.get("parser_interval_minutes", 30)
         )
         scheduler.start()
+        updater.run_update()
 
 
     # Настройка парсера команд
@@ -432,7 +432,7 @@ def main():
         help="Код валюты (например, BTC, USD)"
     )
     add_currency_parser.add_argument(
-        "--balance", 
+        "--amount", 
         type=float, 
         required=True, 
         help="Начальный баланс валюты"
