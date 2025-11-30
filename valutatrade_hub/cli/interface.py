@@ -346,6 +346,7 @@ def main():
         print(f"Папка '{data_dir}' создана.")
 
     # Создание базовых файлов, если их нет
+    settings.load()
     required_files = {
         "users.json": [],
         "portfolios.json": [],
@@ -359,9 +360,12 @@ def main():
 
     load_currencies_from_rates()
     
-    # Инициализация Parser Service
+    # Автоматическая синхронизация курсов валют
     if settings.get("parser_enabled", True):
-        from valutatrade_hub.parser_service.api_clients import CoinGeckoClient, ExchangeRateApiClient
+        from valutatrade_hub.parser_service.api_clients import (
+        CoinGeckoClient, 
+        ExchangeRateApiClient
+        )
         from valutatrade_hub.parser_service.updater import RatesUpdater
         from valutatrade_hub.parser_service.scheduler import RateScheduler
 

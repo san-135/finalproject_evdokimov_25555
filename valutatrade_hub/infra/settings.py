@@ -41,7 +41,7 @@ class SettingsLoader:
             "default_base_currency": "USD",
             "log_dir": "logs",
             "parser_enabled": True,
-            "parser_interval_minutes": 10
+            "parser_interval_minutes": 30
         }
 
         # Сохраняем дефолтные настройки в файл
@@ -58,11 +58,6 @@ class SettingsLoader:
         Если ключа нет — возвращает default.
         """
         return self._settings.get(key, default)
-
-
-    def reload(self):
-        """Перезагружает настройки из файла."""
-        self.load()
 
     def set(self, key: str, value: Any) -> None:
         """Устанавливает значение настройки и сохраняет в файл."""
