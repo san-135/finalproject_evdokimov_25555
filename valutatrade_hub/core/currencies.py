@@ -1,12 +1,9 @@
-import os
 from valutatrade_hub.core.exceptions import CurrencyNotFoundError
 from abc import ABC, abstractmethod
 from typing import Dict
 
 from valutatrade_hub.core.utils import load_json
-from valutatrade_hub.infra.settings import SettingsLoader
 
-from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.parser_service.config import ParserConfig
 
 class Currency(ABC):

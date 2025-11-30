@@ -25,7 +25,6 @@ from valutatrade_hub.core.usecases import (
     sell_currency,
     get_rate
 )
-from valutatrade_hub.core.utils import load_json
 from valutatrade_hub.infra.settings import SettingsLoader
 from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.decorators import log_action
@@ -503,7 +502,7 @@ def main():
     )
 
     # Команда: exit
-    exit_parser = subparsers.add_parser("exit", help="Выйти из системы")
+    subparsers.add_parser("exit", help="Выйти из системы")
 
 
 

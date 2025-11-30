@@ -1,4 +1,5 @@
-import requests, json
+import requests
+import json
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Dict, Any

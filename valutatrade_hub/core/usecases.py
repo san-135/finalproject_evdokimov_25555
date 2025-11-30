@@ -287,9 +287,9 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     # Если from_code — это USD
     if from_code == "USD":
         try:
-            rate_to_info = pairs.get(key_to)
+            rate_to_info = pairs.get(to_code)
             if not rate_to_info:
-                raise KeyError(f"Курс {key_to} не найден")
+                raise KeyError(f"Курс {to_code} не найден")
             rate_to = float(rate_to_info["rate"])
 
         except (KeyError, TypeError, ValueError) as e:
@@ -314,9 +314,9 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     # Если to_code — это USD
     if to_code == "USD":
         try:
-            rate_from_info = pairs.get(key_from)
+            rate_from_info = pairs.get(from_code)
             if not rate_from_info:
-                raise KeyError(f"Курс {key_from} не найден")
+                raise KeyError(f"Курс {from_code} не найден")
             rate_from = float(rate_from_info["rate"])
 
         except (KeyError, TypeError, ValueError) as e:
@@ -337,19 +337,19 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
         }
     
     # Формируем ключи вида "ВАЛЮТА_USD"
-    key_from = f"{from_code}_USD"
-    key_to = f"{to_code}_USD"
+    from_code = f"{from_code}_USD"
+    to_code = f"{to_code}_USD"
 
     # Получаем курсы USD→from и USD→to
     try:
-        rate_from_info = pairs.get(key_from)
+        rate_from_info = pairs.get(from_code)
         if not rate_from_info:
-            raise KeyError(f"Курс {key_from} не найден")
+            raise KeyError(f"Курс {from_code} не найден")
         rate_from = float(rate_from_info["rate"])
 
-        rate_to_info = pairs.get(key_to)
+        rate_to_info = pairs.get(to_code)
         if not rate_to_info:
-            raise KeyError(f"Курс {key_to} не найден")
+            raise KeyError(f"Курс {to_code} не найден")
         rate_to = float(rate_to_info["rate"])
     except (KeyError, TypeError, ValueError) as e:
         logger.warning(f"Не найдены или некорректны курсы "
