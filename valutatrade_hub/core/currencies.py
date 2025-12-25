@@ -2,10 +2,13 @@ from valutatrade_hub.core.exceptions import CurrencyNotFoundError
 from abc import ABC, abstractmethod
 from typing import Dict
 
-from valutatrade_hub.core.utils import load_json
+from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.logging_config import logger
 
 from valutatrade_hub.parser_service.config import ParserConfig
+config = ParserConfig()
+DbManager = DatabaseManager()
+
 
 class Currency(ABC):
     def __init__(self, code: str, source: str = None):
@@ -18,14 +21,12 @@ class Currency(ABC):
         pass
 
 
-
 class SomeCurrencyType(Currency):
     def __init__(self, code: str, source: str = None):
         super().__init__(code, source)
 
     def get_display_info(self) -> str:
         return f"{self.code} (source: {self.source})"
-    
 
 
 class FiatCurrency(Currency):
@@ -59,7 +60,7 @@ def get_currency(code: str) -> Currency:
 
 
 def load_currencies_from_rates():
-    rates_data = load_json(ParserConfig().RATES_FILE_PATH)
+    rates_data = DbManager.load(config.RATES_FILE_NAME)
     CurrType = SomeCurrencyType
 
     if 'pairs' in rates_data:

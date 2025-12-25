@@ -4,9 +4,10 @@ from datetime import datetime
 from valutatrade_hub.core.currencies import load_currencies_from_rates
 from valutatrade_hub.parser_service.api_clients import BaseApiClient
 from valutatrade_hub.parser_service.config import ParserConfig
-from valutatrade_hub.parser_service.storage import load_json, save_json
 from valutatrade_hub.logging_config import logger
 from valutatrade_hub.core.exceptions import ApiRequestError
+from valutatrade_hub.infra.database import DatabaseManager
+DbManager = DatabaseManager()
 
 
 
@@ -67,7 +68,7 @@ class RatesUpdater:
 
         # Формируем итоговый кэш (rates.json)
         result = self._format_rates_cache(all_rates)
-        save_json(result, self.config.RATES_FILE_PATH)
+        DbManager.save(result, self.config.RATES_FILE_NAME)
 
         load_currencies_from_rates()
         
@@ -88,7 +89,7 @@ class RatesUpdater:
 
         Каждая запись имеет уникальный ID: <FROM>_<TO>_<ISO-timestamp>
         """
-        history = load_json(self.config.HISTORY_FILE_PATH)
+        history = DbManager.load(self.config.HISTORY_FILE_PATH)
         timestamp = datetime.utcnow().isoformat() + "Z"
 
         for pair, data in rates.items():
@@ -107,7 +108,7 @@ class RatesUpdater:
             }
             history[record_id] = record
 
-        save_json(history, self.config.HISTORY_FILE_PATH)
+        DbManager.save(history, self.config.HISTORY_FILE_PATH)
 
 
     def _format_rates_cache(self, rates: Dict[str, Dict]) -> Dict[str, Any]:

@@ -5,6 +5,8 @@ from typing import Dict, Optional
 from valutatrade_hub.core.currencies import CURRENCIES
 from valutatrade_hub.core.exceptions import CurrencyNotFoundError
 from valutatrade_hub.infra.database import DatabaseManager
+from valutatrade_hub.infra.settings import SettingsLoader
+settings = SettingsLoader()
 
 
 class User:
@@ -58,8 +60,8 @@ class User:
     def change_password(self, old_password: str, new_password: str):
         if not self.verify_password(old_password):
             raise ValueError("Неверный текущий пароль")
-        if len(new_password) < 8:
-            raise ValueError("Новый пароль должен быть не менее 8 символов")
+        if len(new_password) < 4:
+            raise ValueError("Новый пароль должен быть не менее 4 символов")
         self._hashed_password = self._hash_password(new_password, self._salt)
 
     def verify_password(self, password: str) -> bool:
@@ -111,6 +113,7 @@ class Portfolio:
     def __init__(self, user_id: int):
         self._user_id = user_id
         self._wallets: Dict[str, Wallet] = {}
+        self.default_currency = settings.get("default_base_currency")
 
     @property
     def user(self) -> int:

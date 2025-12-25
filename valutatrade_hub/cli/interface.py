@@ -9,7 +9,7 @@ import argparse
 from typing import Optional
 import os
 
-from valutatrade_hub.core.currencies import load_currencies_from_rates
+from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.core.models import User
 from valutatrade_hub.core.exceptions import (
     InsufficientFundsError,
@@ -20,7 +20,7 @@ from valutatrade_hub.core.usecases import (
     add_currency_to_portfolio,
     get_portfolio,
     register_user,
-    login_user,  # вместо прямого чтения users.json
+    login_user,
     buy_currency,
     sell_currency,
     get_rate
@@ -35,6 +35,7 @@ from valutatrade_hub.parser_service.config import ParserConfig
 CURRENT_USER: Optional[User] = None
 
 config = ParserConfig()
+DbManager = DatabaseManager()
 
 
 def register_command(args):
@@ -101,7 +102,7 @@ def show_portfolio_command(args):
         print(f"\nПортфель пользователя {CURRENT_USER.username} (база: {base_currency}):")
         
         # Получаем актуальные курсы
-        rates = DatabaseManager().load("rates.json", default={})
+        rates = DbManager.load("rates.json", default={})
         
         # Перебираем все кошельки в портфеле
         for currency, wallet in portfolio.wallets.items():
@@ -275,9 +276,7 @@ def update_rates_command(args: argparse.Namespace) -> None:
 
 def show_rates_command(args: argparse.Namespace) -> None:
     """Обрабатывает команду show-rates."""
-    from valutatrade_hub.parser_service.storage import load_json
-
-    data = load_json(config.RATES_FILE_PATH)
+    data = DbManager.load(config.RATES_FILE_NAME)
 
     if not data or not data.get("pairs"):
         print("Локальный кеш курсов пуст. Выполните 'update-rates', чтобы загрузить данные.")
@@ -337,7 +336,6 @@ def main():
     # Инициализация данных через DatabaseManager и SettingsLoader
     settings = SettingsLoader()
     data_dir = settings.get("data_dir", "data")
-    db = DatabaseManager()
 
     # Проверка и создание директории data/
     if not os.path.exists(data_dir):
@@ -353,9 +351,9 @@ def main():
         "rates.json": {}
     }
     for filename, default_content in required_files.items():
-        if db.load(filename) is None:
+        if DbManager.load(filename) is None:
             print(f"Файл '{filename}' не найден. Создаём с базовой структурой...")
-            db.save(default_content, filename)
+            DbManager.save(default_content, filename)
             print(f"Файл '{filename}' создан.")
     
     # Автоматическая синхронизация курсов валют

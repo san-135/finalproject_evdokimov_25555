@@ -3,6 +3,8 @@ import os
 from typing import Any
 from threading import Lock
 from valutatrade_hub.infra.settings import SettingsLoader
+from datetime import datetime
+from valutatrade_hub.logging_config import logger
 
 class DatabaseManager:
     _instance = None
@@ -23,24 +25,63 @@ class DatabaseManager:
         # Обеспечиваем существование директории
         os.makedirs(self.data_dir, exist_ok=True)
 
-    def get_filepath(self, filename: str) -> str:
-        """Формирует полный путь к файлу в data_dir."""
-        return os.path.join(self.data_dir, filename)
+
 
     def load(self, filename: str, default: Any = None) -> Any:
-        """Загружает JSON‑файл. Возвращает default, если файл не найден/нечитаем."""
-        filepath = self.get_filepath(filename)
+        """Загружает JSON‑файл. Возвращает default, если файл не найден/нечитаем.
+
+        Открывает файл по указанному пути, 
+        создает файл, если его нет или он нечитаем
+        """
+        filepath = SettingsLoader().get_filepath(filename)
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
+                data = json.load(f)
+                
+                # Если файл users или portfolios содержит пустой объект {}, 
+                # заменяем на пустой список 
+                if filepath in ['users.json', 'portfolios.json']:
+                    logger.info(f"Создание нового файла {filepath} с пустым списком.")
+                    if not isinstance(data, list):
+                        return []
+                
+                elif filepath == "rates.json":
+                    if 'pairs' not in data:
+                        logger.info(f"Создание нового файла {filepath} \
+                                    с пустым списком.")
+                        return {
+                            "pairs": {},
+                            "last_refresh": datetime.now().isoformat()
+                        }
+                return data
+        
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            logger.error(f"Ошибка чтения JSON из {filepath}: {e}")
+
+            # Если файла нет или он нечитаем, 
+            # создаем файл с пустым списком для users и portfolios
+            if filepath in ['users.json', 'portfolios.json']:
+                logger.info(f"Создание нового файла {filepath} с пустым списком.")
+                return []
+            
+            # Для rates.json возвращаем заглушку и обновляем список валют
+            elif filepath == "rates.json":
+                logger.info(f"Создание нового файла {filepath} \
+                            с заглушкой для курсов валют.")
+                return {
+                    "pairs": {},
+                    "last_refresh": datetime.now().isoformat()
+                }
+            
             return default
+    
 
     def save(self, data: Any, filename: str) -> None:
         """Сохраняет данные в JSON‑файл."""
-        filepath = self.get_filepath(filename)
+        filepath = SettingsLoader().get_filepath(filename)
         with open(filepath, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+
 
     def update(self, filename: str, update_func) -> None:
         """

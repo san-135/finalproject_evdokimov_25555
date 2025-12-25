@@ -1,6 +1,8 @@
 import json
 import os
 from typing import Any
+from valutatrade_hub.logging_config import logger
+
 
 
 class SettingsLoader:
@@ -22,6 +24,10 @@ class SettingsLoader:
         self._settings = {}
         self.load()
 
+    def get_filepath(self, filename: str) -> str:
+        """Формирует полный путь к файлу в data_dir."""
+        return os.path.join(self.get('data_dir', 'data'), filename)
+
     def load(self):
         """Загружает настройки из файла или создаёт файл с дефолтными значениями."""
         # Проверяем, существует ли файл настроек
@@ -31,7 +37,7 @@ class SettingsLoader:
                     self._settings = json.load(f)
                 return  # Успешно загрузили, дальше не идём
             except (json.JSONDecodeError, IOError) as e:
-                print(f"Ошибка чтения файла настроек {self.SETTINGS_FILE}: {e}")
+                logger.error(f"Ошибка чтения файла настроек {self.SETTINGS_FILE}: {e}")
                 # Если ошибка — используем дефолты и перезапишем файл
 
         # Если файла нет или была ошибка — создаём дефолтные настройки
@@ -48,9 +54,9 @@ class SettingsLoader:
         try:
             with open(self.SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(self._settings, f, indent=2, ensure_ascii=False)
-            print(f"Создан файл настроек: {self.SETTINGS_FILE}")
+            logger.info(f"Создан файл настроек: {self.SETTINGS_FILE}")
         except IOError as e:
-            print(f"Не удалось создать файл настроек {self.SETTINGS_FILE}: {e}")
+            logger.error(f"Не удалось создать файл настроек {self.SETTINGS_FILE}: {e}")
 
     def get(self, key: str, default: Any = None) -> Any:
         """
@@ -66,7 +72,7 @@ class SettingsLoader:
             with open(self.SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(self._settings, f, indent=2, ensure_ascii=False)
         except IOError as e:
-            print(f"Не удалось сохранить настройки в {self.SETTINGS_FILE}: {e}")
+            logger.error(f"Не удалось сохранить настройки в {self.SETTINGS_FILE}: {e}")
 
     def update(self, settings_dict: dict) -> None:
         """Обновляет несколько настроек сразу и сохраняет в файл."""
@@ -75,5 +81,5 @@ class SettingsLoader:
             with open(self.SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(self._settings, f, indent=2, ensure_ascii=False)
         except IOError as e:
-            print(f"Не удалось сохранить настройки в {self.SETTINGS_FILE}: {e}")
+            logger.error(f"Не удалось сохранить настройки в {self.SETTINGS_FILE}: {e}")
 

@@ -5,14 +5,14 @@ from typing import Optional, Dict, Any
 from valutatrade_hub.parser_service.config import ParserConfig
 
 from .models import User, Portfolio, Wallet
-from .utils import load_json, save_json, generate_user_id
+from .utils import generate_user_id
 from valutatrade_hub.core.currencies import get_currency, load_currencies_from_rates
 from valutatrade_hub.core.exceptions import InsufficientFundsError
 from valutatrade_hub.decorators import log_action
 from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.logging_config import logger
 
-
+DbManager = DatabaseManager()
 
 
 def register_user(username: str, password: str) -> None:
@@ -26,7 +26,7 @@ def register_user(username: str, password: str) -> None:
     Raises:
         ValueError: если имя занято или пароль слишком короткий
     """
-    users = load_json('data/users.json')
+    users = DbManager.load('users.json')
     
     if not isinstance(users, list):
         users = []
@@ -50,7 +50,7 @@ def register_user(username: str, password: str) -> None:
     }
     
     users.append(new_user)  # Теперь безопасно: users гарантированно list
-    save_json(users, 'data/users.json')
+    DbManager.save(users, 'users.json')
 
 
 
@@ -65,7 +65,7 @@ def login_user(username: str, password: str) -> Optional[User]:
     Returns:
         Объект User при успешном входе, None при ошибке
     """
-    users = load_json('data/users.json')
+    users = DbManager.load('users.json')
     user_data = next((u for u in users if u['username'] == username), None)
     
     if not user_data:
@@ -89,7 +89,7 @@ def get_portfolio(user_id: int) -> Portfolio:
     """
     Загружает портфель пользователя.
     """
-    portfolios = load_json('data/portfolios.json')
+    portfolios = DbManager.load('portfolios.json')
 
     portfolio_data = next((p for p in portfolios if p['user_id'] == user_id), None)
     
@@ -97,7 +97,7 @@ def get_portfolio(user_id: int) -> Portfolio:
         # Создаём новый портфель
         portfolio = Portfolio(user_id)
         portfolios.append({'user_id': user_id, 'wallets': {}})
-        save_json(portfolios, 'data/portfolios.json')
+        DbManager.save(portfolios, 'portfolios.json')
         return portfolio
     
     # Загружаем существующий портфель
@@ -118,7 +118,7 @@ def save_portfolio(portfolio: Portfolio) -> None:
     Args:
         portfolio: объект Portfolio
     """
-    portfolios = load_json('data/portfolios.json')
+    portfolios = DbManager.load('portfolios.json')
     # Находим индекс портфеля пользователя
     portfolio_index = next((i for i, p in enumerate(portfolios) 
                             if p['user_id'] == portfolio.user), None)
@@ -138,7 +138,7 @@ def save_portfolio(portfolio: Portfolio) -> None:
                         for currency, wallet in portfolio.wallets.items()}
         }
     
-    save_json(portfolios, 'data/portfolios.json')
+    DbManager.save(portfolios, 'portfolios.json')
 
 
 
@@ -148,8 +148,7 @@ def buy_currency(user_id: int, currency_code: str, amount: float) -> None:
         raise ValueError("Amount must be positive")
     
     get_currency(currency_code)  # Проверяем существование валюты
-    
-    db = DatabaseManager()    
+     
     portfolio = get_portfolio(user_id)
     
     # Автосоздание кошелька
@@ -160,7 +159,7 @@ def buy_currency(user_id: int, currency_code: str, amount: float) -> None:
     portfolio._wallets[currency_code].deposit(amount)
     
     # Конвертируем сумму в USD для вычета
-    rates = db.load("rates.json", default={})
+    rates = DbManager.load("rates.json", default={})
     rate_key = f"{currency_code}_USD"
     usd_rate = rates['pairs'][rate_key]['rate']
 
@@ -186,7 +185,6 @@ def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
     if amount <= 0:
         raise ValueError("Amount must be positive")
     
-    db = DatabaseManager()  
     get_currency(currency_code)
     
     portfolio = get_portfolio(user_id)
@@ -206,7 +204,7 @@ def sell_currency(user_id: int, currency_code: str, amount: float) -> None:
         )
 
     rate_key = f"{currency_code}_USD"
-    rates = db.load("rates.json", default={})
+    rates = DbManager.load("rates.json", default={})
     usd_amount = amount / rates['pairs'][rate_key]['rate']
 
     usd_wallet = portfolio.get_wallet("USD")
@@ -270,17 +268,8 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
         }
 
     # Загрузка локальных курсов из rates.json
-    db = DatabaseManager()
-    try:
-        data = db.load("rates.json", default={})
-    except Exception as e:
-        logger.error(f"Не удалось загрузить rates.json: {e}")
-        return None
 
-    if not data or "pairs" not in data:
-        logger.warning("Локальный кеш rates.json пуст или не содержит раздела 'pairs'. "
-                       "Попробуйте обновить данные командой update-rates")
-        return None
+    data = DbManager.load("rates.json", default={})
 
     pairs = data["pairs"]  # Словарь пар валют → данные
     
@@ -395,7 +384,7 @@ def update_rates(rates_data: Dict[str, Any]) -> None:
     Args:
         rates_data: словарь с новыми курсами
     """
-    current_rates = load_json(ParserConfig.RATES_FILE_PATH)
+    current_rates = DbManager.load(ParserConfig().RATES_FILE_NAME)
     
     for key, value in rates_data.items():
         if not isinstance(value, dict)  \
@@ -405,5 +394,5 @@ def update_rates(rates_data: Dict[str, Any]) -> None:
         current_rates[key] = value
     
     current_rates['last_refresh'] = datetime.now().isoformat()
-    save_json(current_rates, ParserConfig.RATES_FILE_PATH)
+    DbManager.save(current_rates, ParserConfig().RATES_FILE_NAME)
     load_currencies_from_rates()
