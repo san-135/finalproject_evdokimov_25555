@@ -87,8 +87,7 @@ def show_portfolio_command(args):
         args: Namespace с атрибутом `base` (валюта конвертации, по умолчанию 'USD').
 
     Raises:
-        CurrencyNotFoundError: если указанная валюта не поддерживается.
-        Exception: любые другие ошибки (выводятся пользователю).
+        Exception: любые ошибки выводятся пользователю.
     """
     if not CURRENT_USER:
         print("Сначала войдите в систему (login).")
@@ -97,7 +96,7 @@ def show_portfolio_command(args):
     try:
         portfolio = get_portfolio(CURRENT_USER.user_id)
         total = portfolio.get_total_value()
-        base_currency = SettingsLoader()._settings["default_base_currency"]
+        base_currency = SettingsLoader().get("default_base_currency")
         
         print(f"\nПортфель пользователя {CURRENT_USER.username} (база: {base_currency}):")
         
@@ -144,7 +143,6 @@ def add_currency_command(args):
         print(f"Произошла ошибка: {str(e)}")
 
 
-@log_action("BUY", verbose=True)
 def buy_command(args):
     """Обрабатывает команду 'buy': покупает указанную валюту.
 
@@ -182,7 +180,6 @@ def buy_command(args):
 
 
 
-@log_action("SELL", verbose=True)
 def sell_command(args):
     """Обрабатывает команду 'sell': продаёт указанную валюту.
 

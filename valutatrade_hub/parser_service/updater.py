@@ -1,7 +1,11 @@
+import json
+import os
+import os
 from typing import List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 
 from valutatrade_hub.core.currencies import load_currencies_from_rates
+from valutatrade_hub.infra.settings import SettingsLoader
 from valutatrade_hub.parser_service.api_clients import BaseApiClient
 from valutatrade_hub.parser_service.config import ParserConfig
 from valutatrade_hub.logging_config import logger
@@ -84,19 +88,26 @@ class RatesUpdater:
         return result
 
     def _save_history(self, rates: Dict[str, Dict]) -> None:
-        """Добавляет новые записи в exchange_rates.json.
-
+        """
+        Добавляет новые записи в exchange_rates.jsonl в режиме append.
 
         Каждая запись имеет уникальный ID: <FROM>_<TO>_<ISO-timestamp>
-        """
-        history = DbManager.load(self.config.HISTORY_FILE_PATH)
-        timestamp = datetime.utcnow().isoformat() + "Z"
+        Запись добавляется как отдельный объект в JSONL-массив.
 
+        Для эффективности используется режим 'a+' (append).
+        """
+        history_path = SettingsLoader().get_filepath(self.config.HISTORY_FILE_NAME)
+        timestamp = datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z')
+
+        if not rates:
+            logger.info("Нет новых курсов для сохранения в историю.")
+            return
+
+        records_to_write = []
         for pair, data in rates.items():
             from_curr, to_curr = pair.split("_")
             record_id = f"{from_curr}_{to_curr}_{timestamp}"
-
-
             record = {
                 "id": record_id,
                 "from_currency": from_curr,
@@ -104,11 +115,17 @@ class RatesUpdater:
                 "rate": data["rate"],
                 "timestamp": timestamp,
                 "source": data["source"],
-                "meta": data["meta"]
+                "meta": data.get("meta", {})
             }
-            history[record_id] = record
+            records_to_write.append(record)
 
-        DbManager.save(history, self.config.HISTORY_FILE_PATH)
+        with open(history_path, 'a', encoding='utf-8') as f:
+            for record in records_to_write:
+                json.dump(record, f, ensure_ascii=False)
+                f.write('\n')
+
+
+        logger.info(f"Добавлено {len(records_to_write)} записей в историю курсов: {history_path}")
 
 
     def _format_rates_cache(self, rates: Dict[str, Dict]) -> Dict[str, Any]:
@@ -132,5 +149,6 @@ class RatesUpdater:
 
         return {
             "pairs": pairs,
-            "last_refresh": datetime.utcnow().isoformat() + "Z"
+            "last_refresh": datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z')
         }

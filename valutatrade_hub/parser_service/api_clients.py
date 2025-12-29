@@ -1,7 +1,7 @@
 import requests
 import json
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any
 
 from valutatrade_hub.core.exceptions import ApiRequestError
@@ -48,6 +48,8 @@ class CoinGeckoClient(BaseApiClient):
                 raise ApiRequestError(
                     f"CoinGecko API error: {response.status_code} {response.text}"
                 )
+#  ERROR | coingecko: ERROR - Ошибка при обращении к внешнему API: 
+#          Неожиданная ошибка в CoinGecko client: 'NoneType' object has no attribute 'lower'
 
             data = response.json()
             # Проверка структуры ответа
@@ -56,7 +58,8 @@ class CoinGeckoClient(BaseApiClient):
             
             rates = {}
 
-            timestamp = datetime.utcnow().isoformat() + "Z"
+            timestamp = datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z')
             for code, cg_id in self.config.CRYPTO_ID_MAP.items():
                 # Проверяем наличие данных для этой криптовалюты
                 if cg_id not in data:
