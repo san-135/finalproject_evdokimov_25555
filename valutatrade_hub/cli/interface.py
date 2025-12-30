@@ -233,10 +233,8 @@ def get_rate_command(args):
 
     try:
         rate_data = get_rate(from_currency, to_currency)
-        if rate_data['meta']["updated_at"]:
-            updated_at = rate_data["meta"]["updated_at"]
-        else:
-            updated_at = None
+        updated_at = rate_data["meta"]["updated_at"]
+        
         rate = rate_data["rate"]
         print(f"Курс {from_currency}→{to_currency}: {rate:.6f}", end=" ")
         if updated_at:

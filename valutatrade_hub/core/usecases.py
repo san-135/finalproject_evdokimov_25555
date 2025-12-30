@@ -265,7 +265,9 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
             "timestamp": datetime.now(timezone.utc).isoformat(
                     timespec='seconds').replace('+00:00', 'Z'),
             "source": "local",
-            "meta": {"note": "same_currency"}
+            "meta": {
+                "note": "same_currency",
+                "updated_at": None}
         }
 
     # Загрузка локальных курсов из rates.json
