@@ -1,5 +1,5 @@
 import hashlib
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 
 from valutatrade_hub.parser_service.config import ParserConfig
@@ -262,7 +262,8 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
             "rate": 1.0,
             "from": from_code,
             "to": to_code,
-            "timestamp": datetime.now().timestamp(),
+            "timestamp": datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z'),
             "source": "local",
             "meta": {"note": "same_currency"}
         }
@@ -270,13 +271,12 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     # Загрузка локальных курсов из rates.json
 
     data = DbManager.load("rates.json", default={})
-
     pairs = data["pairs"]  # Словарь пар валют → данные
     
     # Если from_code — это USD
     if from_code == "USD":
         try:
-            rate_to_info = pairs.get(to_code)
+            rate_to_info = pairs.get(f'{to_code}_USD')
             if not rate_to_info:
                 raise KeyError(f"Курс {to_code} не найден")
             rate_to = float(rate_to_info["rate"])
@@ -292,7 +292,8 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
             "rate": calculated_rate,
             "from": from_code,
             "to": to_code,
-            "timestamp": datetime.now().timestamp(),
+            "timestamp": datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z'),
             "source": rate_to_info["source"],
             "meta": {
                 "note": "direct_rate_found",
@@ -303,7 +304,7 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
     # Если to_code — это USD
     if to_code == "USD":
         try:
-            rate_from_info = pairs.get(from_code)
+            rate_from_info = pairs.get(f'{from_code}_USD')
             if not rate_from_info:
                 raise KeyError(f"Курс {from_code} не найден")
             rate_from = float(rate_from_info["rate"])
@@ -317,7 +318,8 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
             "rate": calculated_rate,
             "from": from_code,
             "to": to_code,
-            "timestamp": datetime.now().timestamp(),
+            "timestamp": datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z'),
             "source": rate_from_info["source"],
             "meta": {
                 "note": "direct_rate_found",
@@ -325,18 +327,15 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
             }
         }
     
-    # Формируем ключи вида "ВАЛЮТА_USD"
-    from_code = f"{from_code}_USD"
-    to_code = f"{to_code}_USD"
 
     # Получаем курсы USD→from и USD→to
     try:
-        rate_from_info = pairs.get(from_code)
+        rate_from_info = pairs.get(f'{from_code}_USD')
         if not rate_from_info:
             raise KeyError(f"Курс {from_code} не найден")
         rate_from = float(rate_from_info["rate"])
 
-        rate_to_info = pairs.get(to_code)
+        rate_to_info = pairs.get(f'{to_code}_USD')
         if not rate_to_info:
             raise KeyError(f"Курс {to_code} не найден")
         rate_to = float(rate_to_info["rate"])
@@ -359,15 +358,15 @@ def get_rate(from_code: str, to_code: str) -> Optional[Dict[str, Any]]:
         "rate": calculated_rate,
         "from": from_code,
         "to": to_code,
-        "timestamp": datetime.now().timestamp(),
-        "source": f"{rate_from_info['source']}/{rate_to_info['source']}",
+        "timestamp": datetime.now(timezone.utc).isoformat(
+                    timespec='seconds').replace('+00:00', 'Z'),
+        "source": f"{rate_from_info['source']} / {rate_to_info['source']}",
         "meta": {
             "base": "USD",
             "usd_rate_from": rate_from,      # USD→from
             "usd_rate_to": rate_to,        # USD→to
             "calculation": f"{from_code}/{to_code} = {rate_from} / {rate_to}",
-            "updated_at_from": rate_from_info["updated_at"],
-            "updated_at_to": rate_to_info["updated_at"]
+            "updated_at": f"{rate_from_info["updated_at"]} / {rate_to_info["updated_at"]}"
         }
     }
 

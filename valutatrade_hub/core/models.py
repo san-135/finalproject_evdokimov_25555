@@ -125,15 +125,20 @@ class Portfolio:
     
     def add_currency(self, currency_code: str, initial_balance: float = 0.0):
         currency_code = currency_code.upper()
-        if currency_code in self._wallets:
-            raise ValueError(f"Валюта {currency_code} уже добавлена в портфель.")
-        if currency_code not in CURRENCIES:
+
+        if currency_code not in CURRENCIES \
+                and currency_code != settings.get("default_base_currency"):
             raise CurrencyNotFoundError(currency_code)
+        
+        # Нынешняя логика предполагает возможность свободно внести валюту
+        if currency_code in self._wallets:
+            self._wallets[currency_code].deposit(initial_balance)
+            return
         self._wallets[currency_code] = Wallet(currency_code, initial_balance)
         
-        # Автоматически создаем USD кошелек при регистрации
-        if currency_code != 'USD' and 'USD' not in self._wallets:
-            self._wallets['USD'] = Wallet('USD', 0.0)
+        # # Автоматически создаем USD кошелек при регистрации
+        # if currency_code != 'USD' and 'USD' not in self._wallets:
+        #     self._wallets['USD'] = Wallet('USD', 0.0)
 
     def get_total_value(self, base_currency: str = 'USD') -> float:
         db = DatabaseManager()

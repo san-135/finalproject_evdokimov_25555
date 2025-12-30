@@ -6,6 +6,7 @@ CLI-интерфейс для ValutaTrade Hub — системы управле�
 """
 
 import argparse
+from datetime import datetime, timezone
 from typing import Optional
 import os
 
@@ -27,7 +28,6 @@ from valutatrade_hub.core.usecases import (
 )
 from valutatrade_hub.infra.settings import SettingsLoader
 from valutatrade_hub.infra.database import DatabaseManager
-from valutatrade_hub.decorators import log_action
 from valutatrade_hub.parser_service.config import ParserConfig
 
 
@@ -233,10 +233,16 @@ def get_rate_command(args):
 
     try:
         rate_data = get_rate(from_currency, to_currency)
-        updated_at = rate_data["updated_at"]
+        if rate_data['meta']["updated_at"]:
+            updated_at = rate_data["meta"]["updated_at"]
+        else:
+            updated_at = None
         rate = rate_data["rate"]
-        print(f"Курс {from_currency}→{to_currency}: " \
-              f"{rate:.6f} (обновлено: {updated_at})")
+        print(f"Курс {from_currency}→{to_currency}: {rate:.6f}", end=" ")
+        if updated_at:
+            print(f"(обновлено: {updated_at})")
+        else:
+            print()
     except CurrencyNotFoundError as e:
         print(f"{e}. Проверьте коды валют.")
     except ApiRequestError as e:
