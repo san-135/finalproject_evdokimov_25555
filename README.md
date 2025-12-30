@@ -78,3 +78,8 @@
 6. **Запуск приложения**:
    `make project` или `make run`
 
+
+## Демонстрация работы программы на примере сессии:
+
+[![asciicast](https://asciinema.org/a/Guhhb8WabBGMpCf1HdlXxrvuG.svg)](https://asciinema.org/a/Guhhb8WabBGMpCf1HdlXxrvuG)
+
