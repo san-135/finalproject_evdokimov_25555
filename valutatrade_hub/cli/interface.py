@@ -6,7 +6,6 @@ CLI-интерфейс для ValutaTrade Hub — системы управле�
 """
 
 import argparse
-from datetime import datetime, timezone
 from typing import Optional
 import os
 
@@ -27,7 +26,6 @@ from valutatrade_hub.core.usecases import (
     get_rate
 )
 from valutatrade_hub.infra.settings import SettingsLoader
-from valutatrade_hub.infra.database import DatabaseManager
 from valutatrade_hub.parser_service.config import ParserConfig
 
 
